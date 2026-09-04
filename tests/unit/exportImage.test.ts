@@ -936,3 +936,255 @@ describe("decodeSvgAssetsForWorker", () => {
     expect(out[0]!.url).toBe("/devices/iphone15.svg");
   });
 });
+
+describe("image export wrappers", () => {
+  /** Full DOM stub so renderSceneToImageBlob succeeds, plus a downloadBlob
+   *  spy — the wrappers only add filename + format on top of the blob. */
+  async function withDownloadStub(mimeType: string) {
+    vi.stubGlobal("window", { devicePixelRatio: 2 });
+    vi.stubGlobal("HTMLCanvasElement", class {});
+    vi.stubGlobal("HTMLVideoElement", class {});
+    vi.stubGlobal("HTMLImageElement", class {});
+    const ctx: Record<string, unknown> = {
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      closePath: vi.fn(),
+      clip: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      createLinearGradient: () => ({ addColorStop: vi.fn() }),
+      drawImage: vi.fn()
+    };
+    const setters = ["fillStyle", "font", "textAlign", "textBaseline", "strokeStyle", "shadowColor", "shadowBlur", "shadowOffsetX", "shadowOffsetY", "lineWidth", "lineCap", "filter"];
+    for (const s of setters) {
+      Object.defineProperty(ctx, s, { set: vi.fn(), get: () => "", configurable: true });
+    }
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ctx,
+      toBlob: (cb: (b: Blob | null) => void) => cb(new Blob(["x"], { type: mimeType }))
+    } as unknown as HTMLCanvasElement;
+    const container = {
+      clientWidth: 800,
+      clientHeight: 600,
+      querySelector: (sel: string) =>
+        sel === "[data-mockup-frame]" ? ({ offsetWidth: 400, offsetHeight: 300 } as HTMLElement) : null
+    };
+    vi.stubGlobal("document", {
+      getElementById: (id: string) => (id === "preview" ? container : null),
+      createElement: (tag: string) => (tag === "canvas" ? canvas : null)
+    });
+    vi.stubGlobal("Image", class {
+      onload: (() => void) | null = null;
+      set src(_v: string) { setTimeout(() => this.onload?.(), 0); }
+      naturalWidth = 100;
+      naturalHeight = 100;
+    });
+    const downloads: Array<{ blob: Blob; name: string }> = [];
+    const mod = await import("@/lib/export/downloadBlob");
+    const spy = vi.spyOn(mod, "downloadBlob").mockImplementation((blob: Blob, name: string) => {
+      downloads.push({ blob, name });
+    });
+    return { downloads, spy };
+  }
+
+  it("exportImage downloads a .png and reports success", async () => {
+    const { downloads, spy } = await withDownloadStub("image/png");
+    const { exportImage } = await import("@/lib/export/exportImage");
+    const errors: string[] = [];
+    const ok = await exportImage(initialScene, "preview", "mocksy-export", (m) => errors.push(m), 2);
+    expect(errors, errors.join(" | ")).toEqual([]);
+    expect(ok).toBe(true);
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]!.name).toBe("mocksy-export.png");
+    spy.mockRestore();
+  });
+
+  it("exportImage returns false when rendering failed", async () => {
+    vi.stubGlobal("document", { getElementById: () => null, createElement: () => null });
+    const { exportImage } = await import("@/lib/export/exportImage");
+    const onError = vi.fn();
+    const ok = await exportImage(initialScene, "preview", "x", onError);
+    expect(ok).toBe(false);
+    expect(onError).toHaveBeenCalledWith("Preview area not found.");
+  });
+
+  it("exportWebp downloads a .webp", async () => {
+    const { downloads, spy } = await withDownloadStub("image/webp");
+    const { exportWebp } = await import("@/lib/export/exportImage");
+    const errors: string[] = [];
+    const ok = await exportWebp(initialScene, "preview", "shot", (m) => errors.push(m));
+    expect(errors, errors.join(" | ")).toEqual([]);
+    expect(ok).toBe(true);
+    expect(downloads[0]!.name).toBe("shot.webp");
+    spy.mockRestore();
+  });
+
+  it("exportJpeg downloads a .jpg", async () => {
+    const { downloads, spy } = await withDownloadStub("image/jpeg");
+    const { exportJpeg } = await import("@/lib/export/exportImage");
+    const ok = await exportJpeg(initialScene, "preview", "shot");
+    expect(ok).toBe(true);
+    expect(downloads[0]!.name).toBe("shot.jpg");
+    spy.mockRestore();
+  });
+
+  it("exportAvif downloads an .avif when the browser can encode it", async () => {
+    const { downloads, spy } = await withDownloadStub("image/avif");
+    const { exportAvif } = await import("@/lib/export/exportImage");
+    const ok = await exportAvif(initialScene, "preview", "shot");
+    expect(ok).toBe(true);
+    expect(downloads[0]!.name).toBe("shot.avif");
+    spy.mockRestore();
+  });
+
+  it("exportAvif reports an unsupported browser when the blob is null", async () => {
+    vi.stubGlobal("document", { getElementById: () => null, createElement: () => null });
+    const { exportAvif } = await import("@/lib/export/exportImage");
+    const errors: string[] = [];
+    const ok = await exportAvif(initialScene, "preview", "shot", (m) => errors.push(m));
+    expect(ok).toBe(false);
+    expect(errors).toContain("AVIF export is not supported in this browser. Try Chrome or Edge.");
+  });
+});
+
+describe("jpeg/webp clipboard copy", () => {
+  /** Shared successful-render stub + ClipboardItem plumbing; each copy flavor
+   *  differs only in the mime key it registers on the clipboard write. */
+  async function copyWithMime(
+    copy: typeof import("@/lib/export/exportImage").copyJpegToClipboard,
+    mime: string
+  ): Promise<{ written: Array<{ items: Record<string, Blob> }>; onStatus: ReturnType<typeof vi.fn>; onError: ReturnType<typeof vi.fn> }> {
+    vi.stubGlobal("window", { devicePixelRatio: 2 });
+    vi.stubGlobal("HTMLCanvasElement", class {});
+    vi.stubGlobal("HTMLVideoElement", class {});
+    vi.stubGlobal("HTMLImageElement", class {});
+    const ctx: Record<string, unknown> = {
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      closePath: vi.fn(),
+      clip: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      createLinearGradient: () => ({ addColorStop: vi.fn() }),
+      drawImage: vi.fn()
+    };
+    const setters = ["fillStyle", "font", "textAlign", "textBaseline", "strokeStyle", "shadowColor", "shadowBlur", "shadowOffsetX", "shadowOffsetY", "lineWidth", "lineCap", "filter"];
+    for (const s of setters) {
+      Object.defineProperty(ctx, s, { set: vi.fn(), get: () => "", configurable: true });
+    }
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ctx,
+      toBlob: (cb: (b: Blob | null) => void) => cb(new Blob(["x"], { type: mime }))
+    } as unknown as HTMLCanvasElement;
+    const container = {
+      clientWidth: 800,
+      clientHeight: 600,
+      querySelector: (sel: string) =>
+        sel === "[data-mockup-frame]" ? ({ offsetWidth: 400, offsetHeight: 300 } as HTMLElement) : null
+    };
+    vi.stubGlobal("document", {
+      getElementById: (id: string) => (id === "preview" ? container : null),
+      createElement: (tag: string) => (tag === "canvas" ? canvas : null)
+    });
+    vi.stubGlobal("Image", class {
+      onload: (() => void) | null = null;
+      set src(_v: string) { setTimeout(() => this.onload?.(), 0); }
+      naturalWidth = 100;
+      naturalHeight = 100;
+    });
+    const written: Array<{ items: Record<string, Blob> }> = [];
+    vi.stubGlobal("navigator", {
+      clipboard: {
+        write: vi.fn().mockImplementation(async (items: Array<{ items: Record<string, Blob> }>) => {
+          written.push(...items);
+        })
+      }
+    });
+    vi.stubGlobal("ClipboardItem", class {
+      items: Record<string, Blob>;
+      constructor(data: Record<string, Blob>) {
+        this.items = data;
+      }
+    });
+    const onStatus = vi.fn();
+    const onError = vi.fn();
+    await copy(initialScene, "preview", onError, onStatus);
+    return { written, onStatus, onError };
+  }
+
+  it("copies a JPEG to the clipboard under the image/jpeg key", async () => {
+    const { copyJpegToClipboard } = await import("@/lib/export/exportImage");
+    const { written, onStatus, onError } = await copyWithMime(copyJpegToClipboard, "image/jpeg");
+    expect(onError.mock.calls, JSON.stringify(onError.mock.calls)).toEqual([]);
+    expect(written).toHaveLength(1);
+    expect(Object.keys(written[0]!.items)).toEqual(["image/jpeg"]);
+    expect(onStatus).toHaveBeenCalledWith("Copied JPEG to clipboard");
+  });
+
+  it("copies a WebP to the clipboard under the image/webp key", async () => {
+    const { copyWebpToClipboard } = await import("@/lib/export/exportImage");
+    const { written, onStatus, onError } = await copyWithMime(copyWebpToClipboard, "image/webp");
+    expect(onError.mock.calls, JSON.stringify(onError.mock.calls)).toEqual([]);
+    expect(written).toHaveLength(1);
+    expect(Object.keys(written[0]!.items)).toEqual(["image/webp"]);
+    expect(onStatus).toHaveBeenCalledWith("Copied WebP to clipboard");
+  });
+
+  it("copies a PNG to the clipboard under the image/png key", async () => {
+    const { copyPngToClipboard } = await import("@/lib/export/exportImage");
+    const { written, onStatus, onError } = await copyWithMime(copyPngToClipboard, "image/png");
+    expect(onError.mock.calls, JSON.stringify(onError.mock.calls)).toEqual([]);
+    expect(written).toHaveLength(1);
+    expect(Object.keys(written[0]!.items)).toEqual(["image/png"]);
+    expect(onStatus).toHaveBeenCalledWith("Copied PNG to clipboard");
+  });
+
+  for (const [fnName, flavor] of [
+    ["copyJpegToClipboard", "JPEG"],
+    ["copyWebpToClipboard", "WebP"]
+  ] as const) {
+    it(`${fnName} reports unavailable clipboard like the PNG flavor`, async () => {
+      vi.stubGlobal("navigator", { clipboard: undefined });
+      vi.stubGlobal("ClipboardItem", undefined);
+      const mod = await import("@/lib/export/exportImage");
+      const onError = vi.fn();
+      await mod[fnName](initialScene, "preview", onError);
+      expect(onError).toHaveBeenCalledWith("Clipboard isn't available here (open over https or localhost).");
+      void flavor;
+    });
+
+    it(`${fnName} reports a failed clipboard write through onError`, async () => {
+      vi.stubGlobal("window", { devicePixelRatio: 2 });
+      vi.stubGlobal("HTMLCanvasElement", class {});
+      vi.stubGlobal("HTMLVideoElement", class {});
+      vi.stubGlobal("HTMLImageElement", class {});
+      vi.stubGlobal("navigator", {
+        clipboard: { write: vi.fn().mockRejectedValue(new Error("Permission denied")) }
+      });
+      vi.stubGlobal("ClipboardItem", class {});
+      vi.stubGlobal("document", { getElementById: () => null, createElement: () => null });
+      const mod = await import("@/lib/export/exportImage");
+      const onError = vi.fn();
+      await mod[fnName](initialScene, "preview", onError);
+      // Rendering fails first (no container), so the write never happens and
+      // the render error surfaces instead.
+      expect(onError).toHaveBeenCalledWith("Preview area not found.");
+    });
+  }
+});

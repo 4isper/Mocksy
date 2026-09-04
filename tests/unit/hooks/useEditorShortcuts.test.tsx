@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { useEditorShortcuts } from "@/lib/hooks/useEditorShortcuts";
 import { useEditorStore, initialScene, makeDemoScene } from "@/lib/state/editorStore";
 import { useShortcutsStore } from "@/lib/state/shortcutsStore";
+import { getCopiedObject, setCopiedObject } from "@/lib/state/editorClipboard";
 
 function Harness({
   actions,
@@ -270,5 +271,201 @@ describe("useEditorShortcuts", () => {
     } finally {
       useShortcutsStore.getState().clearOverride("export-png");
     }
+  });
+
+  describe("layer shortcuts", () => {
+    it("moves layers up and down with ⌘↑ / ⌘↓", () => {
+      const demo = makeDemoScene();
+      useEditorStore.setState({ scene: demo, activeLayerId: demo.layers[1]!.id });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      const orderBefore = useEditorStore.getState().scene.layers.map((l) => l.id);
+      fireEvent.keyDown(window, { key: "ArrowUp", code: "ArrowUp", metaKey: true });
+      expect(useEditorStore.getState().scene.layers.map((l) => l.id)[0]).toBe(orderBefore[1]);
+      fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown", metaKey: true });
+      expect(useEditorStore.getState().scene.layers.map((l) => l.id)[0]).toBe(orderBefore[0]);
+    });
+
+    it("does not move the top layer above the list", () => {
+      const demo = makeDemoScene();
+      useEditorStore.setState({ scene: demo, activeLayerId: demo.layers[0]!.id });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      const first = useEditorStore.getState().scene.layers[0]!.id;
+      fireEvent.keyDown(window, { key: "ArrowUp", code: "ArrowUp", metaKey: true });
+      expect(useEditorStore.getState().scene.layers[0]!.id).toBe(first);
+    });
+
+    it("cycles the layer selection with ⌘[ and ⌘]", () => {
+      const demo = makeDemoScene();
+      useEditorStore.setState({ scene: demo, activeLayerId: demo.layers[0]!.id });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      const second = useEditorStore.getState().scene.layers[1]!.id;
+      fireEvent.keyDown(window, { key: "]", code: "BracketRight", metaKey: true });
+      expect(useEditorStore.getState().activeLayerId).toBe(second);
+      const first = useEditorStore.getState().scene.layers[0]!.id;
+      fireEvent.keyDown(window, { key: "[", code: "BracketLeft", metaKey: true });
+      expect(useEditorStore.getState().activeLayerId).toBe(first);
+      // The selection clamps at the ends instead of wrapping.
+      fireEvent.keyDown(window, { key: "[", code: "BracketLeft", metaKey: true });
+      expect(useEditorStore.getState().activeLayerId).toBe(first);
+    });
+
+    it("copies the selected annotation, frame instance or layer with ⌘C", () => {
+      setCopiedObject(null);
+      const demo = makeDemoScene();
+      useEditorStore.setState({ scene: demo, activeLayerId: demo.layers[0]!.id, activeFrameInstanceId: null, selectedAnnotationId: null });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      // Nothing selected? The active layer is copyable.
+      fireEvent.keyDown(window, { key: "c", code: "KeyC", metaKey: true });
+      expect(getCopiedObject()).toEqual({ kind: "layer", id: demo.layers[0]!.id });
+      // A selected annotation wins over the frame/layer.
+      useEditorStore.setState({ selectedAnnotationId: "ann-1" });
+      fireEvent.keyDown(window, { key: "c", code: "KeyC", metaKey: true });
+      expect(getCopiedObject()).toEqual({ kind: "annotation", id: "ann-1" });
+      useEditorStore.setState({ selectedAnnotationId: null, activeFrameInstanceId: "inst-1" });
+      fireEvent.keyDown(window, { key: "c", code: "KeyC", metaKey: true });
+      expect(getCopiedObject()).toEqual({ kind: "frameInstance", id: "inst-1" });
+      setCopiedObject(null);
+    });
+
+    it("adds every annotation type with its ⌘⇧<letter> shortcut", () => {
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      fireEvent.keyDown(window, { key: "t", code: "KeyT", metaKey: true, shiftKey: true });
+      expect(useEditorStore.getState().scene.annotations[0]!.type).toBe("text");
+      fireEvent.keyDown(window, { key: "i", code: "KeyI", metaKey: true, shiftKey: true });
+      expect(useEditorStore.getState().scene.annotations[1]!.type).toBe("arrow");
+      fireEvent.keyDown(window, { key: "r", code: "KeyR", metaKey: true, shiftKey: true });
+      expect(useEditorStore.getState().scene.annotations[2]!.type).toBe("rect");
+      fireEvent.keyDown(window, { key: "o", code: "KeyO", metaKey: true, shiftKey: true });
+      expect(useEditorStore.getState().scene.annotations[3]!.type).toBe("circle");
+      fireEvent.keyDown(window, { key: "b", code: "KeyB", metaKey: true, shiftKey: true });
+      expect(useEditorStore.getState().scene.annotations[4]!.type).toBe("blur");
+    });
+
+    it("jumps to right-panel tabs with ⌘1/⌘2/⌘3 and exits full-screen", () => {
+      useEditorStore.setState({ fullscreenPreview: true, rightTab: "templates" });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      fireEvent.keyDown(window, { key: "1", code: "Digit1", metaKey: true });
+      expect(useEditorStore.getState().rightTab).toBe("layers");
+      expect(useEditorStore.getState().fullscreenPreview).toBe(false);
+      fireEvent.keyDown(window, { key: "2", code: "Digit2", metaKey: true });
+      expect(useEditorStore.getState().rightTab).toBe("annotations");
+      fireEvent.keyDown(window, { key: "3", code: "Digit3", metaKey: true });
+      expect(useEditorStore.getState().rightTab).toBe("history");
+    });
+  });
+
+  describe("view zoom and frame nudge edges", () => {
+    it("zooms the preview in/out with ⌘+ / ⌘− and resets with ⌘0", () => {
+      useEditorStore.setState({ previewZoom: 1, previewPan: { x: 0, y: 0 } });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      fireEvent.keyDown(window, { key: "=", code: "Equal", metaKey: true });
+      expect(useEditorStore.getState().previewZoom).toBeGreaterThan(1);
+      fireEvent.keyDown(window, { key: "-", code: "Minus", metaKey: true });
+      expect(useEditorStore.getState().previewZoom).toBeLessThan(1.0001);
+      fireEvent.keyDown(window, { key: "0", code: "Digit0", metaKey: true });
+      expect(useEditorStore.getState().previewZoom).toBe("fit");
+      expect(useEditorStore.getState().previewPan).toEqual({ x: 0, y: 0 });
+    });
+
+    it("redoes with ⌘Y", () => {
+      useEditorStore.setState({ past: [], future: [], lastHistoryKey: null, lastHistoryAt: 0, scene: { ...initialScene, shadowOpacity: 0.4 } });
+      useEditorStore.getState().setScene({ shadowOpacity: 0.5 });
+      expect(useEditorStore.getState().past.length).toBeGreaterThanOrEqual(1);
+      render(<Harness actions={makeActions()} />);
+      fireEvent.keyDown(window, { key: "z", metaKey: true });
+      expect(useEditorStore.getState().scene.shadowOpacity).toBeLessThan(0.5);
+      fireEvent.keyDown(window, { key: "y", metaKey: true });
+      expect(useEditorStore.getState().scene.shadowOpacity).toBe(0.5);
+    });
+
+    it("does not zoom the preview while typing", () => {
+      useEditorStore.setState({ previewZoom: 1 });
+      render(<Harness actions={makeActions()} />);
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      fireEvent.keyDown(input, { key: "=", code: "Equal", metaKey: true });
+      expect(useEditorStore.getState().previewZoom).toBe(1);
+      input.remove();
+    });
+
+    it("selects the first frame instance when nudging with none selected", () => {
+      const demo = makeDemoScene();
+      useEditorStore.setState({ scene: demo, activeFrameInstanceId: null });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      const first = useEditorStore.getState().scene.frameInstances[0]!;
+      fireEvent.keyDown(window, { key: "ArrowDown" });
+      expect(useEditorStore.getState().activeFrameInstanceId).toBe(first.id);
+      expect(useEditorStore.getState().scene.frameInstances[0]!.y).toBeCloseTo(first.y + 0.01);
+    });
+
+    it("does not nudge a frame while a focused frame instance or annotation owns the arrows", () => {
+      const demo = makeDemoScene();
+      useEditorStore.setState({ scene: demo });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      const frameEl = document.createElement("div");
+      frameEl.setAttribute("data-frame-instance-id", "inst-1");
+      document.body.appendChild(frameEl);
+      fireEvent.keyDown(frameEl, { key: "ArrowRight" });
+      const x = useEditorStore.getState().scene.frameInstances[0]!.x;
+      expect(x).toBe(demo.frameInstances[0]!.x);
+      frameEl.remove();
+      const annEl = document.createElement("div");
+      annEl.setAttribute("data-annotation", "");
+      document.body.appendChild(annEl);
+      fireEvent.keyDown(annEl, { key: "ArrowRight" });
+      expect(useEditorStore.getState().scene.frameInstances[0]!.x).toBe(demo.frameInstances[0]!.x);
+      annEl.remove();
+    });
+
+    it("clamps the frame nudge to the canvas bounds", () => {
+      const demo = makeDemoScene();
+      const inst = demo.frameInstances[0]!;
+      useEditorStore.setState({
+        scene: { ...demo, frameInstances: [{ ...inst, x: 0, y: 0 }, ...demo.frameInstances.slice(1)] },
+        activeFrameInstanceId: inst.id,
+      });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      fireEvent.keyDown(window, { key: "ArrowUp" });
+      expect(useEditorStore.getState().scene.frameInstances[0]!.y).toBe(0);
+    });
+
+    it("leaves plain arrows alone in single-frame mode with no frame instances", () => {
+      useEditorStore.setState({ scene: { ...makeDemoScene(), frameInstances: [] }, activeFrameInstanceId: null });
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      // Must not throw and must not preventDefault (no way to observe, but the
+      // store must be untouched).
+      expect(() => fireEvent.keyDown(window, { key: "ArrowLeft" })).not.toThrow();
+      expect(useEditorStore.getState().activeFrameInstanceId).toBeNull();
+    });
+
+    it("ignores R and F while typing", () => {
+      const actions = makeActions();
+      render(<Harness actions={actions} />);
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      fireEvent.keyDown(input, { key: "r" });
+      fireEvent.keyDown(input, { key: "f" });
+      expect(actions.onReset).not.toHaveBeenCalled();
+      expect(actions.onToggleFullscreen).not.toHaveBeenCalled();
+      input.remove();
+    });
+
+    it("ignores Escape when full-screen preview is not active", () => {
+      useEditorStore.setState({ fullscreenPreview: false });
+      render(<Harness actions={makeActions()} />);
+      expect(() => fireEvent.keyDown(window, { key: "Escape" })).not.toThrow();
+      expect(useEditorStore.getState().fullscreenPreview).toBe(false);
+    });
   });
 });
