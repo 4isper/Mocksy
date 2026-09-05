@@ -74,6 +74,19 @@ export type BlendMode = "normal" | "multiply" | "screen" | "overlay" | "soft-lig
 export type ScreenChromeStyle = "lock" | "home" | "statusBar";
 /** Accent theme of the screen decoration (text, status bar, dock). */
 export type ScreenChromeTheme = "dark" | "light";
+/** Lock-screen clock typeface (iOS Font & Color panel). Null = system default. */
+export type LockClockFont = "system" | "rounded" | "serif" | "mono";
+/** Lock-screen clock arrangement: large centered classic or iOS 27-style
+ *  compact top row that leaves the wallpaper uncovered. */
+export type LockClockLayout = "large" | "compact";
+/** Lock-screen notification arrangement: full cards, iOS-style overlapped
+ *  stack, Android compact icon row, or the iOS Display As → Count pill. */
+export type LockNotificationStyle = "cards" | "stack" | "icons" | "count";
+/** Corner shortcut action on the modern lock screen (iOS customizable
+ *  buttons / Android 17 quick shortcuts). */
+export type LockShortcutKind = "flashlight" | "camera" | "wallet" | "dnd" | "none";
+/** Lock-screen widget kind (iOS widgets below the clock / Android At a Glance). */
+export type LockWidgetKind = "weather" | "battery" | "activity" | "calendar";
 
 /** On-screen UI decoration drawn above the media: status bar, lock-screen
  *  clock/date, home dock, home indicator. All flags live in one object so the
@@ -85,6 +98,15 @@ export interface ScreenChrome {
   theme: ScreenChromeTheme;
   /** Top status bar (time + signal/wifi/battery glyphs). */
   showStatusBar: boolean;
+  /** Battery charge level, 0–100. Absent/null renders the legacy 55% fill. */
+  batteryLevel?: number | null;
+  /** Battery percentage number inside the battery glyph (iOS 16+ style). */
+  showBatteryPercentage?: boolean;
+  /** Charging state: green fill with a lightning bolt in the glyph. */
+  batteryCharging?: boolean;
+  /** At a Glance weather suffix in the Android lock date line
+   *  ("Tuesday, August 4 · ⛅ 72°", Pixel style). */
+  showGlanceWeather?: boolean;
   /** Large centered clock (lock style). */
   showClock: boolean;
   /** Date line under the clock (lock style). */
@@ -147,6 +169,45 @@ export interface ScreenChrome {
    *  default Messages/Calendar pair; when set, each entry drives a card's app
    *  name, subtitle and icon color. */
   notifications?: Array<{ app: string; subtitle: string; color: string }> | null;
+  /** Lock-clock font weight, 100–900. Absent/null uses the platform default
+   *  (thin 200 on iOS). Mirrors the iOS Font & Color weight slider. */
+  clockWeight?: number | null;
+  /** Lock-clock typeface. Absent/null uses the system font. */
+  clockFont?: LockClockFont | null;
+  /** Lock-clock arrangement. Absent/null renders the large centered clock;
+   *  "compact" renders the iOS 27-style small clock row at the top. */
+  clockLayout?: LockClockLayout | null;
+  /** Liquid-glass translucency (0..1) for lock cards, widgets and the Now
+   *  Playing card (iOS 27 Appearance → Liquid Glass slider). Absent/null uses
+   *  the theme default (0.62 dark / 0.72 light). */
+  glassOpacity?: number | null;
+  /** Wallpaper dim (0..0.7) painted behind the lock chrome for legibility.
+   *  Absent/null (or 0) paints no dim so the wallpaper stays untouched. */
+  lockDim?: number | null;
+  /** Lock notification arrangement. Absent/null renders full cards. */
+  notificationStyle?: LockNotificationStyle | null;
+  /** iOS Now Playing / Android media card on the lock screen. */
+  showNowPlaying?: boolean;
+  /** Track title shown in the Now Playing card. */
+  nowPlayingTitle?: string | null;
+  /** Artist line shown in the Now Playing card. */
+  nowPlayingArtist?: string | null;
+  /** Artwork tile color for the Now Playing card. */
+  nowPlayingArtColor?: string | null;
+  /** Bottom "swipe to open" hint above the home indicator. */
+  showLockHint?: boolean;
+  /** Custom hint text. Absent/null uses the OS default ("Swipe up to open"
+   *  on iOS, "Swipe to unlock" on Android). */
+  lockHintText?: string | null;
+  /** Padlock icon at the top of the lock screen. */
+  showLockIcon?: boolean;
+  /** Left corner shortcut action. Absent/null means flashlight. */
+  lockShortcutLeft?: LockShortcutKind | null;
+  /** Right corner shortcut action. Absent/null means camera. */
+  lockShortcutRight?: LockShortcutKind | null;
+  /** Lock-screen widgets row under the clock (iOS widgets / At a Glance).
+   *  At most 3 are rendered; absent/null renders none. */
+  lockWidgets?: Array<{ type: LockWidgetKind }> | null;
 }
 export type MediaType = "none" | "image" | "video";
 export type VideoQuality = "low" | "medium" | "high";
@@ -299,6 +360,13 @@ export interface MediaLayer {
   /** When true the layer rejects edits (media swap, transforms, filters,
    *  removal). Visibility toggle and duplication stay available. */
   locked?: boolean;
+  /** Foreground subject cutout (transparent PNG data URL) for the iOS-style
+   *  depth effect: painted over the lock clock but under notifications.
+   *  Absent/null means no cached cutout (regenerated on demand). */
+  depthCutoutUrl?: string | null;
+  /** Depth effect enabled for this layer. Only renders when a cutout is
+   *  cached in `depthCutoutUrl`. */
+  depthEnabled?: boolean;
   animationPreset: AnimationPreset;
   /** Easing curve between animation keyframes (default "easeInOut"). */
   animationEasing?: AnimationEasing;

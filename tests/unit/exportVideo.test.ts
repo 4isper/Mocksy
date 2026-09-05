@@ -11,6 +11,7 @@ vi.mock("@/lib/render/renderMockup", () => ({
 vi.mock("@/lib/render/canvasMedia", () => ({
   loadImage: vi.fn().mockResolvedValue(null),
   loadVideoFrame: vi.fn().mockResolvedValue(null),
+  loadDepthCutout: vi.fn().mockResolvedValue(null),
 }));
 
 // FFmpeg WASM can't run in node; stub the heavy lifetime.

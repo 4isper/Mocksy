@@ -2,7 +2,19 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import type { ScreenChrome, ScreenChromeStyle, ScreenChromeTheme } from "@/lib/types/editor";
+import { useEditorStore } from "@/lib/state/editorStore";
+import { canRemoveBackground } from "@/lib/media/backgroundRemoval";
+import { DepthNoSubjectError, generateDepthCutout } from "@/lib/media/depthCutout";
+import type {
+  LockClockFont,
+  LockClockLayout,
+  LockNotificationStyle,
+  LockShortcutKind,
+  LockWidgetKind,
+  ScreenChrome,
+  ScreenChromeStyle,
+  ScreenChromeTheme
+} from "@/lib/types/editor";
 import type { DeviceOS } from "@/lib/render/frames";
 import { ANDROID_GRID_APPS, GRID_ICON_PRESETS, NOTIFICATION_APPS } from "@/lib/render/screenChrome";
 import { Section } from "@/components/editor/Section";
@@ -50,12 +62,33 @@ const SECTION_ICONS = {
   ),
   folders: (
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M1.5 3.2c0-.66.54-1.2 1.2-1.2h2.1l1.2 1.5h3.3c.66 0 1.2.54 1.2 1.2v4.1c0 .66-.54 1.2-1.2 1.2H2.7c-.66 0-1.2-.54-1.2-1.2V3.2z" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round"/></svg>
+  ),
+  lock: (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="3" y="5.2" width="6" height="4.6" rx="1.2" stroke="currentColor" strokeWidth="1.1"/><path d="M4.2 5.2V3.8a1.8 1.8 0 0 1 3.6 0v1.4" stroke="currentColor" strokeWidth="1.1"/></svg>
+  ),
+  nowPlaying: (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="3.6" cy="8.6" r="1.9" stroke="currentColor" strokeWidth="1.1"/><path d="M5.5 8.6V2.4l4-1v6.2" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round"/></svg>
+  ),
+  depth: (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="1.5" y="2.5" width="9" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.1"/><circle cx="6" cy="5.2" r="1.4" fill="currentColor"/><path d="M3.6 9.2c.4-1.5 1.3-2.2 2.4-2.2s2 0.7 2.4 2.2" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round"/></svg>
   )
 } as const;
+
+const CLOCK_FONTS: LockClockFont[] = ["system", "rounded", "serif", "mono"];
+const CLOCK_LAYOUTS: LockClockLayout[] = ["large", "compact"];
+const NOTIFICATION_STYLES: LockNotificationStyle[] = ["cards", "stack", "icons", "count"];
+const LOCK_SHORTCUTS: LockShortcutKind[] = ["flashlight", "camera", "wallet", "dnd", "none"];
+const LOCK_WIDGETS: LockWidgetKind[] = ["weather", "battery", "activity", "calendar"];
 
 /** Format a lock-clock factor (0..1) as a readable percentage for aria. */
 function clockFactorPct(v: number): string {
   return `${Math.round(v * 100)}%`;
+}
+
+/** True when a nullable option holds an explicit value (old scenes may carry
+ *  `undefined`, which counts as the default). */
+function optionCustomized(value: unknown): boolean {
+  return value !== null && value !== undefined;
 }
 
 /** True when at least one screen-chrome value was customized away from its
@@ -63,9 +96,29 @@ function clockFactorPct(v: number): string {
 function screenChromeCustomized(screen: ScreenChrome): boolean {
   return (
     notificationsCustomized(screen.notifications) ||
+    optionCustomized(screen.batteryLevel) ||
+    screen.showBatteryPercentage === true ||
+    screen.batteryCharging === true ||
+    screen.showGlanceWeather === true ||
     screen.clockColor !== null ||
     factorCustomized(screen.clockSizeFactor, 0.105) ||
     factorCustomized(screen.clockYFactor, 0.175) ||
+    optionCustomized(screen.clockWeight) ||
+    optionCustomized(screen.clockFont) ||
+    optionCustomized(screen.clockLayout) ||
+    optionCustomized(screen.glassOpacity) ||
+    optionCustomized(screen.lockDim) ||
+    optionCustomized(screen.notificationStyle) ||
+    screen.showNowPlaying === true ||
+    optionCustomized(screen.nowPlayingTitle) ||
+    optionCustomized(screen.nowPlayingArtist) ||
+    optionCustomized(screen.nowPlayingArtColor) ||
+    screen.showLockHint === true ||
+    optionCustomized(screen.lockHintText) ||
+    screen.showLockIcon === true ||
+    optionCustomized(screen.lockShortcutLeft) ||
+    optionCustomized(screen.lockShortcutRight) ||
+    optionCustomized(screen.lockWidgets) ||
     screen.dockBackground !== null ||
     screen.dockColors !== null ||
     screen.dockIcons !== null ||
@@ -98,9 +151,29 @@ function notificationsCustomized(list: ScreenChrome["notifications"]): boolean {
 /** Clears every optional screen-chrome customization back to its default. */
 const RESET_ALL_CHROME: Partial<ScreenChrome> = {
   notifications: null,
+  batteryLevel: null,
+  showBatteryPercentage: false,
+  batteryCharging: false,
+  showGlanceWeather: false,
   clockColor: null,
   clockSizeFactor: null,
   clockYFactor: null,
+  clockWeight: null,
+  clockFont: null,
+  clockLayout: null,
+  glassOpacity: null,
+  lockDim: null,
+  notificationStyle: null,
+  showNowPlaying: false,
+  nowPlayingTitle: null,
+  nowPlayingArtist: null,
+  nowPlayingArtColor: null,
+  showLockHint: false,
+  lockHintText: null,
+  showLockIcon: false,
+  lockShortcutLeft: null,
+  lockShortcutRight: null,
+  lockWidgets: null,
   dockBackground: null,
   dockColors: null,
   dockIcons: null,
@@ -215,6 +288,61 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
   const widgetEnabled = (type: "clock" | "weather") =>
     (screen.widgets ?? []).some((w) => w.type === type);
 
+  const toggleLockWidget = (type: LockWidgetKind) => {
+    const current = screen.lockWidgets ?? [];
+    const has = current.some((w) => w.type === type);
+    const next = has
+      ? current.filter((w) => w.type !== type)
+      : [...current, { type }].slice(0, 3);
+    setScreenChrome({ lockWidgets: next.length ? next : null });
+  };
+
+  const lockWidgetEnabled = (type: LockWidgetKind) =>
+    (screen.lockWidgets ?? []).some((w) => w.type === type);
+
+  const lockWidgetsFull = (screen.lockWidgets ?? []).length >= 3;
+
+  // Depth effect targets the active layer's wallpaper (any frame showing it
+  // sandwiches the cached subject over the lock clock).
+  const activeLayer = useEditorStore((s) => s.scene.layers.find((l) => l.id === s.activeLayerId) ?? s.scene.layers[0]);
+  const isGeneratingDepth = useEditorStore((s) => s.isGeneratingDepth);
+  const setDepthEnabled = useEditorStore((s) => s.setDepthEnabled);
+  const setDepthCutout = useEditorStore((s) => s.setDepthCutout);
+  const setGeneratingDepth = useEditorStore((s) => s.setGeneratingDepth);
+  const setMediaUploadError = useEditorStore((s) => s.setMediaUploadError);
+  const [depthProgress, setDepthProgress] = useState<number | null>(null);
+  const depthLayerLocked = activeLayer?.locked === true;
+  const depthEligible = canRemoveBackground(activeLayer);
+  const depthOn = activeLayer?.depthEnabled === true && !!activeLayer?.depthCutoutUrl;
+
+  const handleDepthToggle = async (on: boolean) => {
+    if (!activeLayer || depthLayerLocked || isGeneratingDepth) return;
+    if (!on) {
+      setDepthEnabled(activeLayer.id, false);
+      return;
+    }
+    if (activeLayer.depthCutoutUrl) {
+      setDepthEnabled(activeLayer.id, true);
+      return;
+    }
+    if (!activeLayer.mediaUrl) return;
+    const layerId = activeLayer.id;
+    const mediaUrl = activeLayer.mediaUrl;
+    setGeneratingDepth(true);
+    setDepthProgress(0);
+    try {
+      const cutoutUrl = await generateDepthCutout(mediaUrl, (p) => {
+        if (typeof p.progress === "number") setDepthProgress(Math.round(p.progress));
+      });
+      setDepthCutout(layerId, cutoutUrl);
+    } catch (err) {
+      setMediaUploadError(t(err instanceof DepthNoSubjectError ? "editor.screenDepthNoSubject" : "editor.screenDepthFailed"));
+    } finally {
+      setGeneratingDepth(false);
+      setDepthProgress(null);
+    }
+  };
+
   return (
     <div className="field-group">
       {scopeHint ? <p className="field-hint">{scopeHint}</p> : null}
@@ -290,16 +418,57 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
         <input
           type="checkbox"
           checked={screen.showLockShortcuts}
-          disabled={!screen.enabled || !isLock || resolvedOs !== "ios"}
+          disabled={!screen.enabled || !isLock || resolvedOs === "desktop"}
           onChange={(e) => setScreenChrome({ showLockShortcuts: e.target.checked })}
         />
         <span className="track" aria-hidden="true" />
         <span>{t("editor.screenShowLockShortcuts")}</span>
       </label>
+      {isLock && screen.showLockShortcuts && resolvedOs !== "desktop" ? (
+        <>
+          <label className="field">
+            <span>{t("editor.screenShortcutLeft")}</span>
+            <select
+              className="select"
+              value={screen.lockShortcutLeft ?? "flashlight"}
+              disabled={!screen.enabled}
+              onChange={(e) => setScreenChrome({ lockShortcutLeft: e.target.value as LockShortcutKind })}
+            >
+              {LOCK_SHORTCUTS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {t(`editor.screenLockShortcutName.${kind}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>{t("editor.screenShortcutRight")}</span>
+            <select
+              className="select"
+              value={screen.lockShortcutRight ?? "camera"}
+              disabled={!screen.enabled}
+              onChange={(e) => setScreenChrome({ lockShortcutRight: e.target.value as LockShortcutKind })}
+            >
+              {LOCK_SHORTCUTS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {t(`editor.screenLockShortcutName.${kind}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      ) : null}
 
       {/* Lock-screen: notification cards editor */}
       {isLock && screen.showNotifications ? (
         <Section id="screen-notifications" title={t("editor.screenSectionNotifications")} icon={SECTION_ICONS.notifications} defaultOpen={false}>
+          <Segmented
+            label={t("editor.screenNotificationStyle")}
+            value={screen.notificationStyle ?? "cards"}
+            options={NOTIFICATION_STYLES.map((s) => ({ value: s, label: t(`editor.screenNotificationStyleName.${s}`) }))}
+            onChange={(notificationStyle) => setScreenChrome({ notificationStyle })}
+            disabled={!screen.enabled}
+          />
           <div className="screen-notifications">
             <p className="field-hint">{t("editor.screenNotificationsHint")}</p>
             {(screen.notifications ?? NOTIFICATION_APPS).slice(0, 4).map((notif, i) => (
@@ -375,6 +544,205 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
               />
             </div>
           </label>
+          <label className="field">
+            <span>{t("editor.screenClockWeight")}</span>
+            <input
+              type="range"
+              min={100}
+              max={900}
+              step={100}
+              disabled={!screen.enabled}
+              value={screen.clockWeight ?? 200}
+              aria-label={t("editor.screenClockWeight")}
+              aria-valuetext={String(screen.clockWeight ?? 200)}
+              onChange={(e) => setScreenChrome({ clockWeight: Number(e.target.value) })}
+            />
+          </label>
+          <Segmented
+            label={t("editor.screenClockFont")}
+            value={screen.clockFont ?? "system"}
+            options={CLOCK_FONTS.map((f) => ({ value: f, label: t(`editor.screenClockFontName.${f}`) }))}
+            onChange={(clockFont) => setScreenChrome({ clockFont })}
+            disabled={!screen.enabled}
+          />
+          <Segmented
+            label={t("editor.screenClockLayout")}
+            value={screen.clockLayout ?? "large"}
+            options={CLOCK_LAYOUTS.map((l) => ({ value: l, label: t(`editor.screenClockLayoutName.${l}`) }))}
+            onChange={(clockLayout) => setScreenChrome({ clockLayout })}
+            disabled={!screen.enabled}
+          />
+          {resolvedOs === "android" ? (
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={screen.showGlanceWeather === true}
+                disabled={!screen.enabled}
+                onChange={(e) => setScreenChrome({ showGlanceWeather: e.target.checked })}
+              />
+              <span className="track" aria-hidden="true" />
+              <span>{t("editor.screenShowGlanceWeather")}</span>
+            </label>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {/* Modern lock-screen surfaces: dim, glass, icon + hint */}
+      {isLock ? (
+        <Section id="screen-lock" title={t("editor.screenSectionLock")} icon={SECTION_ICONS.lock} defaultOpen={false}>
+          <label className="field">
+            <span>{t("editor.screenLockDim")}</span>
+            <input
+              type="range"
+              min={0}
+              max={0.7}
+              step={0.05}
+              disabled={!screen.enabled}
+              value={screen.lockDim ?? 0}
+              aria-label={t("editor.screenLockDim")}
+              aria-valuetext={`${Math.round((screen.lockDim ?? 0) * 100)}%`}
+              onChange={(e) => setScreenChrome({ lockDim: Number(e.target.value) })}
+            />
+          </label>
+          <label className="field">
+            <span>{t("editor.screenGlassOpacity")}</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              disabled={!screen.enabled}
+              value={screen.glassOpacity ?? (screen.theme === "dark" ? 0.62 : 0.72)}
+              aria-label={t("editor.screenGlassOpacity")}
+              aria-valuetext={`${Math.round((screen.glassOpacity ?? (screen.theme === "dark" ? 0.62 : 0.72)) * 100)}%`}
+              onChange={(e) => setScreenChrome({ glassOpacity: Number(e.target.value) })}
+            />
+          </label>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={screen.showLockIcon === true}
+              disabled={!screen.enabled}
+              onChange={(e) => setScreenChrome({ showLockIcon: e.target.checked })}
+            />
+            <span className="track" aria-hidden="true" />
+            <span>{t("editor.screenShowLockIcon")}</span>
+          </label>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={screen.showLockHint === true}
+              disabled={!screen.enabled}
+              onChange={(e) => setScreenChrome({ showLockHint: e.target.checked })}
+            />
+            <span className="track" aria-hidden="true" />
+            <span>{t("editor.screenShowLockHint")}</span>
+          </label>
+          {screen.showLockHint === true ? (
+            <label className="field">
+              <span>{t("editor.screenLockHintText")}</span>
+              <input
+                value={screen.lockHintText ?? ""}
+                disabled={!screen.enabled}
+                placeholder={resolvedOs === "android" ? "Swipe to unlock" : "Swipe up to open"}
+                onChange={(e) => setScreenChrome({ lockHintText: e.target.value || null })}
+              />
+            </label>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {/* Now Playing media card */}
+      {isLock ? (
+        <Section id="screen-now-playing" title={t("editor.screenSectionNowPlaying")} icon={SECTION_ICONS.nowPlaying} defaultOpen={false}>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={screen.showNowPlaying === true}
+              disabled={!screen.enabled}
+              onChange={(e) => setScreenChrome({ showNowPlaying: e.target.checked })}
+            />
+            <span className="track" aria-hidden="true" />
+            <span>{t("editor.screenShowNowPlaying")}</span>
+          </label>
+          {screen.showNowPlaying === true ? (
+            <>
+              <label className="field">
+                <span>{t("editor.screenNowPlayingTitle")}</span>
+                <input
+                  value={screen.nowPlayingTitle ?? ""}
+                  disabled={!screen.enabled}
+                  placeholder="Midnight City"
+                  onChange={(e) => setScreenChrome({ nowPlayingTitle: e.target.value || null })}
+                />
+              </label>
+              <label className="field">
+                <span>{t("editor.screenNowPlayingArtist")}</span>
+                <input
+                  value={screen.nowPlayingArtist ?? ""}
+                  disabled={!screen.enabled}
+                  placeholder="M83"
+                  onChange={(e) => setScreenChrome({ nowPlayingArtist: e.target.value || null })}
+                />
+              </label>
+              <label className="field">
+                <span>{t("editor.screenNowPlayingArtColor")}</span>
+                <div className="color-input-row">
+                  <input
+                    type="color"
+                    className="color-input"
+                    disabled={!screen.enabled}
+                    value={screen.nowPlayingArtColor ?? "#fa2d48"}
+                    onChange={(e) => setScreenChrome({ nowPlayingArtColor: e.target.value })}
+                  />
+                </div>
+              </label>
+            </>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {/* Lock-screen widgets row */}
+      {isLock ? (
+        <Section id="screen-lock-widgets" title={t("editor.screenSectionLockWidgets")} icon={SECTION_ICONS.widgets} defaultOpen={false}>
+          <div className="dock-icons-editor">
+            <p className="field-hint">{t("editor.screenLockWidgetsHint")}</p>
+            {LOCK_WIDGETS.map((kind) => (
+              <label key={kind} className="toggle">
+                <input
+                  type="checkbox"
+                  checked={lockWidgetEnabled(kind)}
+                  disabled={!screen.enabled || (!lockWidgetEnabled(kind) && lockWidgetsFull)}
+                  onChange={() => toggleLockWidget(kind)}
+                />
+                <span className="track" aria-hidden="true" />
+                <span>{t(`editor.screenLockWidgetName.${kind}`)}</span>
+              </label>
+            ))}
+          </div>
+        </Section>
+      ) : null}
+
+      {/* Depth effect: photo subject over the lock clock (iOS style) */}
+      {isLock ? (
+        <Section id="screen-depth" title={t("editor.screenSectionDepth")} icon={SECTION_ICONS.depth} defaultOpen={false}>
+          <div className="dock-icons-editor">
+            <p className="field-hint">{t("editor.screenDepthHint")}</p>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={depthOn}
+                disabled={!screen.enabled || !depthEligible || depthLayerLocked || isGeneratingDepth}
+                onChange={(e) => void handleDepthToggle(e.target.checked)}
+              />
+              <span className="track" aria-hidden="true" />
+              <span>
+                {isGeneratingDepth
+                  ? t("editor.screenDepthGenerating", { progress: depthProgress ?? 0 })
+                  : t("editor.screenDepthEffect")}
+              </span>
+            </label>
+          </div>
         </Section>
       ) : null}
 
@@ -622,6 +990,40 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
         />
         <span className="track" aria-hidden="true" />
         <span>{t("editor.screenShowHomeIndicator")}</span>
+      </label>
+      <label className="field">
+        <span>{t("editor.screenBatteryLevel")}</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          disabled={!screen.enabled}
+          value={screen.batteryLevel ?? 55}
+          aria-label={t("editor.screenBatteryLevel")}
+          aria-valuetext={`${screen.batteryLevel ?? 55}%`}
+          onChange={(e) => setScreenChrome({ batteryLevel: Number(e.target.value) })}
+        />
+      </label>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          checked={screen.showBatteryPercentage === true}
+          disabled={!screen.enabled}
+          onChange={(e) => setScreenChrome({ showBatteryPercentage: e.target.checked })}
+        />
+        <span className="track" aria-hidden="true" />
+        <span>{t("editor.screenShowBatteryPercentage")}</span>
+      </label>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          checked={screen.batteryCharging === true}
+          disabled={!screen.enabled}
+          onChange={(e) => setScreenChrome({ batteryCharging: e.target.checked })}
+        />
+        <span className="track" aria-hidden="true" />
+        <span>{t("editor.screenBatteryCharging")}</span>
       </label>
 
       <label className="field">

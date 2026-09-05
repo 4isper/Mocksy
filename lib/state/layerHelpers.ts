@@ -65,6 +65,8 @@ export function makeDemoLayer(id: string = nextLayerId()): MediaLayer {
     grayscale: 0,
     opacity: 100,
     locked: false,
+    depthCutoutUrl: null,
+    depthEnabled: false,
     animationPreset: "none",
     animationEasing: "easeInOut",
     entranceAnimation: "none",

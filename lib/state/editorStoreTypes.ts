@@ -96,6 +96,10 @@ export interface EditorStoreState {
   /** True while the AI background removal runs on the active layer (the
    *  first run also downloads the wasm/model assets). Kept out of `scene`. */
   isRemovingBackground: boolean;
+  /** True while the depth-effect subject cutout is being generated for a
+   *  layer (shares the segmentation pipeline with background removal).
+   *  Kept out of `scene`. */
+  isGeneratingDepth: boolean;
   /** Shared upload/validation error surfaced in a single place (the preview
    *  overlay), regardless of whether the failure came from a drag-drop on the
    *  canvas, the media section file input, or a paste. Null when no error. */
@@ -108,6 +112,8 @@ export interface EditorStoreState {
   setMediaLoading: (loading: boolean) => void;
   /** Toggles the background-removal-in-progress flag. */
   setRemovingBackground: (loading: boolean) => void;
+  /** Toggles the depth-cutout-generation-in-progress flag. */
+  setGeneratingDepth: (loading: boolean) => void;
   /** Sets/clears the shared media upload error. */
   setMediaUploadError: (msg: string | null) => void;
   setScenePalette: (palette: string[] | null) => void;
@@ -145,6 +151,11 @@ export interface EditorStoreState {
   /** Replaces media on a specific layer id (used by the multi-frame preview,
    *  where the visible frame isn't necessarily the globally-active layer). */
   setMediaOnLayer: (layerId: string, mediaUrl: string | null, mediaType: MediaType, mediaName?: string | null) => void;
+  /** Toggles the depth effect for one layer (renders only with a cached cutout). */
+  setDepthEnabled: (layerId: string, enabled: boolean) => void;
+  /** Stores (or clears, with null) a layer's depth subject cutout. Storing a
+   *  cutout enables the effect; clearing disables it. */
+  setDepthCutout: (layerId: string, cutoutUrl: string | null) => void;
   addLayer: (mediaUrl: string, mediaType: MediaType, mediaName?: string | null) => void;
   /** Appends a new text layer (kind "text") with the given initial content
    *  and selects it. Styled via the text controls; renders inside the frame's

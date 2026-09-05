@@ -16,8 +16,19 @@ const css: SceneCss = {
 } as unknown as SceneCss;
 
 /** Canonical order must mirror the canvas export (drawFrameCanvas): media →
- *  glare → empty placeholder → screen chrome → device skin → browser URL. */
+ *  glare → empty placeholder → lock clock → depth subject → screen chrome →
+ *  device skin → browser URL. */
 describe("FrameContent paint order", () => {
+  const role = (el: Element) => {
+    const slot = el.getAttribute("data-testid");
+    if (slot === "media" || slot === "empty" || slot === "subject") return slot;
+    if (el.tagName === "IMG") return "overlay";
+    const svg = el.querySelector("svg");
+    if (svg?.classList.contains("chrome")) return "chrome";
+    if (svg?.classList.contains("clock")) return "clock";
+    if (svg?.classList.contains("browser")) return "browser";
+    return "glare";
+  };
   it("renders every layer in export order", () => {
     const { container } = render(
       <FrameContent
@@ -26,19 +37,29 @@ describe("FrameContent paint order", () => {
         emptyMedia={<div data-testid="empty" />}
       />
     );
-    const role = (el: Element) => {
-      const slot = el.getAttribute("data-testid");
-      if (slot === "media" || slot === "empty") return slot;
-      if (el.tagName === "IMG") return "overlay";
-      const svg = el.querySelector("svg");
-      if (svg?.classList.contains("chrome")) return "chrome";
-      if (svg?.classList.contains("browser")) return "browser";
-      return "glare";
-    };
     expect(Array.from(container.children).map(role)).toEqual([
       "media",
       "glare",
       "empty",
+      "chrome",
+      "overlay",
+      "browser"
+    ]);
+  });
+
+  it("sandwiches the depth subject between clock and chrome", () => {
+    const { container } = render(
+      <FrameContent
+        css={{ ...css, screenClock: '<svg class="clock" xmlns="http://www.w3.org/2000/svg" />' } as unknown as SceneCss}
+        media={<img data-testid="media" alt="" />}
+        subject={<div data-testid="subject" />}
+      />
+    );
+    expect(Array.from(container.children).map(role)).toEqual([
+      "media",
+      "glare",
+      "clock",
+      "subject",
       "chrome",
       "overlay",
       "browser"

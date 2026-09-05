@@ -4,7 +4,7 @@ import { frameViewBox, frameOs, getFrameSpec, type FrameSpec } from "@/lib/rende
 import { parseAspectRatioOr } from "@/lib/render/aspectRatio";
 import { buildLayerFilterCss, LAYER_FILTER_DEFAULTS, LAYER_ZOOM } from "@/lib/render/layerFilters";
 import { resolveFrameStyle } from "@/lib/render/canvasDrawing";
-import { screenChromeSvg } from "@/lib/render/screenChrome";
+import { screenClockSvg, screenOverlaySvg } from "@/lib/render/screenChrome";
 import { browserChromeSvg, isBrowserFrameSpec } from "@/lib/render/browserChrome";
 import { buildCssBackground } from "@/lib/render/sceneBackground";
 import { overlayClipDefForSpec } from "@/lib/render/squircle";
@@ -42,10 +42,16 @@ export interface SceneCss {
   /** Screen-area aspect ratio (w/h) so per-layer text markup can be built
    *  outside this module without recomputing frame geometry. */
   screenAspect: number;
-  /** Full SVG markup of the on-screen decoration (status bar, lock clock,
-   *  home dock), or null when the screen chrome is disabled. */
+  /** Full SVG markup of the under-subject lock layer (dim, scrim, lock
+   *  clock, widgets) for the depth-effect sandwich, or null when the screen
+   *  chrome is disabled. Painted below the subject cutout. */
+  screenClock: string | null;
+  /** Full SVG markup of the over-subject decoration (shortcuts, status bar,
+   *  notifications, dock), or null when the screen chrome is disabled.
+   *  Painted above the subject cutout. */
   screenChrome: string | null;
-  /** Positions the chrome exactly over the media's screen area. */
+  /** Positions the clock, subject and chrome exactly over the media's screen
+   *  area (all three share this box). */
   screenChromeStyle: CSSProperties;
   /** Diagonal light sweep over the screen, or null when disabled. Rendered
    *  above media+chrome, below the device skin overlay. */
@@ -237,15 +243,13 @@ export function buildSceneCss(scene: EditorScene, activeLayerId: string | null =
   // bezel padding); the canvas export draws the chrome with fractions of that
   // box, so stretch the fixed viewBox onto it ("none") to mirror it precisely.
   const chromePar = spec.isOverlay && spec.cutout ? "xMidYMid meet" : "none";
+  const chromeUid = `screen-chrome-${String(scene.frame).replace(/[^a-z0-9]/gi, "")}`;
+  const chromeResolved = { ...scene.screen, os: scene.screen.os ?? frameOs(scene.frame) };
+  const screenClock = scene.screen.enabled
+    ? screenClockSvg(chromeResolved, chromeW, chromeH, chromeUid, chromePar, scene.frame)
+    : null;
   const screenChrome = scene.screen.enabled
-    ? screenChromeSvg(
-        { ...scene.screen, os: scene.screen.os ?? frameOs(scene.frame) },
-        chromeW,
-        chromeH,
-        `screen-chrome-${String(scene.frame).replace(/[^a-z0-9]/gi, "")}`,
-        chromePar,
-        scene.frame
-      )
+    ? screenOverlaySvg(chromeResolved, chromeW, chromeH, chromeUid, chromePar, scene.frame)
     : null;
 
   // Text layers render instead of media, stretched over the same screen box.
@@ -333,6 +337,7 @@ export function buildSceneCss(scene: EditorScene, activeLayerId: string | null =
     textSvg,
     textStyle,
     screenAspect,
+    screenClock,
     screenChrome,
     screenChromeStyle,
     screenGlareStyle: buildScreenGlareStyle(scene, spec),

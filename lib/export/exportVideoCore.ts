@@ -1,7 +1,7 @@
 "use client";
 
 import type { EditorScene, ExportSize, MediaLayer } from "@/lib/types/editor";
-import { loadImage } from "@/lib/render/canvasMedia";
+import { loadDepthCutout, loadImage } from "@/lib/render/canvasMedia";
 import { getFrameSpec } from "@/lib/render/frames";
 import { isVideoLayer } from "@/lib/render/mediaKind";
 import { recordCanvasToWebm } from "@/lib/export/videoRecorder";
@@ -277,9 +277,23 @@ export async function captureWebm(
     }
   }
 
+  // Depth subject cutouts keyed by layer id (preloaded beside the media).
+  const depthImages = new Map<string, CanvasImageSource | null>();
+  await Promise.all(
+    scene.layers.map(async (layer) => {
+      if (layer.hidden) return;
+      try {
+        const cutout = await loadDepthCutout(layer);
+        if (cutout) depthImages.set(layer.id, cutout);
+      } catch {
+        // Undecodable cutout — export proceeds without the subject.
+      }
+    })
+  );
+
   let webmBlob: Blob | null = null;
   try {
-    webmBlob = await recordCanvasToWebm(scene, canvas, media, frameWidth, frameHeight, pixelRatio, onStatus, onProgress, layerMedias, frameOverlays, activeLayerId, signal);
+    webmBlob = await recordCanvasToWebm(scene, canvas, media, frameWidth, frameHeight, pixelRatio, onStatus, onProgress, layerMedias, frameOverlays, activeLayerId, signal, depthImages);
   } finally {
     if (sourceVideo) {
       sourceVideo.pause();

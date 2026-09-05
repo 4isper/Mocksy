@@ -210,6 +210,9 @@ function gridItemHtml(scene: EditorScene, tiltPrefix: string, item: GridItemOpti
   const glare = css.screenGlareStyle
     ? `<div class="glare" style="${serializeCssProperties(css.screenGlareStyle)}"></div>`
     : "";
+  const clock = css.screenClock
+    ? `<div class="chrome-clock" style="${serializeCssProperties(css.screenChromeStyle)}">${css.screenClock}</div>`
+    : "";
   const chrome = css.screenChrome
     ? `<div class="chrome" style="${serializeCssProperties(css.screenChromeStyle)}">${css.screenChrome}</div>`
     : "";
@@ -230,7 +233,7 @@ function gridItemHtml(scene: EditorScene, tiltPrefix: string, item: GridItemOpti
 
   return `<div class="frame-instance" style="${wrapperCss}">
 ${rotorOpen}<div data-mockup-frame style="${frameCss}">
-${media}${textLayer}${chrome}${glare}
+${media}${textLayer}${clock}${chrome}${glare}
 ${overlay}
 ${browserChrome}
 </div>${rotorClose}
@@ -409,6 +412,9 @@ export function buildHtmlSnippet(scene: EditorScene, opts: HtmlSnippetOptions, a
   const glare = css.screenGlareStyle
     ? `<div class="glare" style="${serializeCssProperties(css.screenGlareStyle)}"></div>`
     : "";
+  const clock = css.screenClock
+    ? `<div class="chrome-clock" style="${serializeCssProperties(css.screenChromeStyle)}">${css.screenClock}</div>`
+    : "";
   const chrome = css.screenChrome
     ? `<div class="chrome" style="${serializeCssProperties(css.screenChromeStyle)}">${css.screenChrome}</div>`
     : "";
@@ -507,7 +513,7 @@ ${defsSvg}
   <div class="frame">
     ${media}
     ${textLayer}
-    ${chrome}${glare}
+    ${clock}${chrome}${glare}
     ${overlay}
     ${browserChrome}
   </div>

@@ -2044,3 +2044,38 @@ describe("editorHelpers", () => {
     });
   });
 });
+
+describe("depth effect", () => {
+  it("setDepthEnabled toggles per layer and ignores unknown ids", () => {
+    useEditorStore.setState({ scene: { ...initialScene } });
+    const id = store().scene.layers[0]!.id;
+    store().setDepthEnabled(id, true);
+    expect(store().scene.layers[0]!.depthEnabled).toBe(true);
+    store().setDepthEnabled("ghost-layer", true);
+    expect(store().scene.layers[0]!.depthEnabled).toBe(true);
+    store().setDepthEnabled(id, false);
+    expect(store().scene.layers[0]!.depthEnabled).toBe(false);
+  });
+
+  it("setDepthCutout stores and enables in one step; null clears", () => {
+    useEditorStore.setState({ scene: { ...initialScene } });
+    const id = store().scene.layers[0]!.id;
+    store().setDepthCutout(id, "data:image/png;base64,CUT");
+    const after = store().scene.layers[0]!;
+    expect(after.depthCutoutUrl).toBe("data:image/png;base64,CUT");
+    expect(after.depthEnabled).toBe(true);
+    store().setDepthCutout(id, null);
+    expect(store().scene.layers[0]!.depthCutoutUrl).toBeNull();
+    expect(store().scene.layers[0]!.depthEnabled).toBe(false);
+  });
+
+  it("setMedia clears a stale depth cutout", () => {
+    useEditorStore.setState({ scene: { ...initialScene } });
+    const id = store().scene.layers[0]!.id;
+    store().setDepthCutout(id, "data:image/png;base64,CUT");
+    store().setMedia("data:image/png;base64,new", "image", "new.png");
+    const after = store().scene.layers.find((l) => l.id === id)!;
+    expect(after.depthCutoutUrl).toBeNull();
+    expect(after.depthEnabled).toBe(false);
+  });
+});

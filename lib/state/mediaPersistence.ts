@@ -37,7 +37,10 @@ export function visitSceneMedia(scene: unknown, visit: (holder: MediaHolder, pro
   const s = scene as MediaHolder;
   if (Array.isArray(s.layers)) {
     for (const layer of s.layers) {
-      if (layer && typeof layer === "object") visit(layer as MediaHolder, "mediaUrl");
+      if (layer && typeof layer === "object") {
+        visit(layer as MediaHolder, "mediaUrl");
+        visit(layer as MediaHolder, "depthCutoutUrl");
+      }
     }
   }
   visit(s, "backgroundImageUrl");

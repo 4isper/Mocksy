@@ -1,7 +1,7 @@
-import type { MockupFrame, ScreenChrome } from "@/lib/types/editor";
+import type { LockShortcutKind, LockWidgetKind, MockupFrame, ScreenChrome } from "@/lib/types/editor";
 import { escapeMarkup } from "@/lib/export/markupUtils";
 import { frameOs } from "@/lib/render/frames";
-import { getChromeSpec, type ChromeSpec } from "@/lib/render/deviceChrome";
+import { frameHasDynamicIsland, getChromeSpec, type ChromeSpec } from "@/lib/render/deviceChrome";
 
 /**
  * Screen decoration (status bar, lock-screen clock/date, notification cards,
@@ -32,6 +32,151 @@ export const NOTIFICATION_APPS: Array<{ app: string; subtitle: string; color: st
   { app: "Messages", subtitle: "John: The new mockup looks great", color: "#30d158" },
   { app: "Calendar", subtitle: "9:30 AM Team design review", color: "#0a84ff" }
 ];
+
+/** Default Now Playing card content (iOS Now Playing / Android media card). */
+export const DEFAULT_NOW_PLAYING_TITLE = "Midnight City";
+export const DEFAULT_NOW_PLAYING_ARTIST = "M83";
+export const DEFAULT_NOW_PLAYING_ART_COLOR = "#fa2d48";
+
+/** Lock-screen widget pill content (emoji + short label). */
+export const LOCK_WIDGET_CONTENT: Record<LockWidgetKind, { emoji: string; label: string }> = {
+  weather: { emoji: "⛅", label: "72°" },
+  battery: { emoji: "🔋", label: "82%" },
+  activity: { emoji: "🏃", label: "5.2k" },
+  calendar: { emoji: "📅", label: "9:30" }
+};
+
+/* ── Modern lock-screen resolvers ────────────────────────────────────────
+ * Every renderer (SVG + canvas) goes through these so the preview and the
+ * exports stay pixel-identical. Unset fields fall back to the legacy look,
+ * so scenes saved before this feature render exactly as before. */
+
+/** Lock-clock typeface family for the clock/date text. */
+export function lockClockFontFamily(font: ScreenChrome["clockFont"]): string {
+  switch (font) {
+    // Single quotes only: the family is embedded verbatim into a
+    // double-quoted SVG font-family attribute.
+    case "rounded":
+      return `ui-rounded, 'SF Pro Rounded', ${SCREEN_CHROME_FONT}`;
+    case "serif":
+      return `Georgia, 'Times New Roman', serif`;
+    case "mono":
+      return `ui-monospace, 'SF Mono', Menlo, monospace`;
+    default:
+      return SCREEN_CHROME_FONT;
+  }
+}
+
+/** Effective lock-clock weight (thin 200 like iOS when unset). */
+export function lockClockWeight(chrome: ScreenChrome): number {
+  const w = chrome.clockWeight;
+  if (typeof w !== "number" || !Number.isFinite(w)) return 200;
+  return Math.min(900, Math.max(100, Math.round(w)));
+}
+
+/** Effective lock-clock arrangement ("large" classic when unset). */
+export function lockClockLayout(chrome: ScreenChrome): "large" | "compact" {
+  return chrome.clockLayout === "compact" ? "compact" : "large";
+}
+
+/** Effective lock notification arrangement ("cards" when unset). */
+export function lockNotificationStyle(chrome: ScreenChrome): "cards" | "stack" | "icons" | "count" {
+  return chrome.notificationStyle === "stack" ||
+    chrome.notificationStyle === "icons" ||
+    chrome.notificationStyle === "count"
+    ? chrome.notificationStyle
+    : "cards";
+}
+
+/** Liquid-glass alpha for lock surfaces (theme default when unset:
+ *  0.62 dark / 0.72 light, matching the legacy card fills). */
+export function lockGlassAlpha(chrome: ScreenChrome): number {
+  const g = chrome.glassOpacity;
+  if (typeof g === "number" && Number.isFinite(g)) return Math.min(1, Math.max(0, g));
+  return chrome.theme === "dark" ? 0.62 : 0.72;
+}
+
+/** Translucent surface fill for lock cards, widget pills and the Now Playing
+ *  card, driven by the glass slider. Identical to the legacy fills when the
+ *  slider is unset. */
+export function lockSurfaceBg(chrome: ScreenChrome): string {
+  const a = Math.round(lockGlassAlpha(chrome) * 100) / 100;
+  return chrome.theme === "dark" ? `rgba(60,60,67,${a})` : `rgba(255,255,255,${a})`;
+}
+
+/** Card fill for the k-th card behind the front of the iOS-style stack (k=0
+ *  is the front, identical to the glass surface). Deeper cards go opaque so
+ *  their content can't bleed through the translucent front card. */
+export function lockStackCardBg(chrome: ScreenChrome, depth: number): string {
+  if (depth <= 0) return lockSurfaceBg(chrome);
+  const a = Math.min(0.95, Math.round((lockGlassAlpha(chrome) + 0.25 * depth) * 100) / 100);
+  return chrome.theme === "dark" ? `rgba(60,60,67,${a})` : `rgba(255,255,255,${a})`;
+}
+
+/** Wallpaper dim alpha (0 when unset — no dim rect is painted). */
+export function lockDimAlpha(chrome: ScreenChrome): number {
+  const d = chrome.lockDim;
+  if (typeof d !== "number" || !Number.isFinite(d)) return 0;
+  return Math.min(0.7, Math.max(0, d));
+}
+
+/** Battery charge level 0–100 (legacy 55% fill when unset). */
+export function lockBatteryLevel(chrome: ScreenChrome): number {
+  const v = chrome.batteryLevel;
+  if (typeof v !== "number" || !Number.isFinite(v)) return 55;
+  return Math.min(100, Math.max(0, Math.round(v)));
+}
+
+/** Corner shortcut visibility. Modern Android shows shortcuts too, and an
+ *  explicitly customized shortcut renders even on frames whose spec hides
+ *  the legacy pair — otherwise the per-frame spec decides (legacy). */
+export function lockShortcutsVisible(chrome: ScreenChrome, os: string, spec: ChromeSpec): boolean {
+  if (chrome.style !== "lock" || !chrome.showLockShortcuts || os === "desktop") return false;
+  return spec.lockShortcuts || os === "android" || chrome.lockShortcutLeft != null || chrome.lockShortcutRight != null;
+}
+
+/** Resolved corner action (flashlight left / camera right by default). */
+export function lockShortcutKind(side: "left" | "right", chrome: ScreenChrome): LockShortcutKind {
+  const raw = side === "left" ? chrome.lockShortcutLeft : chrome.lockShortcutRight;
+  if (raw === "flashlight" || raw === "camera" || raw === "wallet" || raw === "dnd" || raw === "none") return raw;
+  return side === "left" ? "flashlight" : "camera";
+}
+
+/** Bottom hint label (custom text or the OS default). */
+export function lockHintLabel(chrome: ScreenChrome, os: string): string {
+  if (chrome.lockHintText && chrome.lockHintText.length > 0) return chrome.lockHintText;
+  return os === "android" ? "Swipe to unlock" : "Swipe up to open";
+}
+
+/** Now Playing card content with defaults. */
+export function lockNowPlaying(chrome: ScreenChrome): { title: string; artist: string; artColor: string } {
+  return {
+    title:
+      chrome.nowPlayingTitle && chrome.nowPlayingTitle.length > 0
+        ? chrome.nowPlayingTitle
+        : DEFAULT_NOW_PLAYING_TITLE,
+    artist:
+      chrome.nowPlayingArtist && chrome.nowPlayingArtist.length > 0
+        ? chrome.nowPlayingArtist
+        : DEFAULT_NOW_PLAYING_ARTIST,
+    artColor: chrome.nowPlayingArtColor ?? DEFAULT_NOW_PLAYING_ART_COLOR
+  };
+}
+
+/** Lock widgets to render (at most 3, in order). */
+export function lockWidgetList(chrome: ScreenChrome): Array<{ type: LockWidgetKind }> {
+  return (chrome.lockWidgets ?? []).slice(0, 3);
+}
+
+/** True when the lock screen paints at least one widget pill. */
+export function showsLockWidgets(chrome: ScreenChrome, os: string): boolean {
+  return chrome.style === "lock" && os !== "desktop" && lockWidgetList(chrome).length > 0;
+}
+
+/** True when the lock screen paints the Now Playing card. */
+export function showsNowPlaying(chrome: ScreenChrome, os: string): boolean {
+  return chrome.style === "lock" && os !== "desktop" && chrome.showNowPlaying === true;
+}
 
 function n(v: number): string {
   return String(Math.round(v * 10) / 10);
@@ -252,6 +397,116 @@ function notificationApps(chrome: ScreenChrome): Array<{ name: string; subtitle:
   return NOTIFICATION_APPS.map((n) => ({ name: n.app, subtitle: n.subtitle, color: n.color }));
 }
 
+/** Clip-path id for a card rect. Derived from the rect geometry (deterministic
+ *  across SSR/client, unique per distinct rect) so same-frame multi-device
+ *  scenes never share one clip region. */
+function cardClipId(uid: string, x: number, y: number, w: number, h: number): string {
+  return `${uid}-clip-${n(x)}-${n(y)}-${n(w)}-${n(h)}`;
+}
+
+/** One lock-screen notification card (shared by the cards/stack layouts so
+ *  both render byte-identical cards). With `compact`, only the header strip
+ *  is drawn (mini icon + title, no subtitle) for the cards peeking from
+ *  behind the front of the iOS-style stack. Texts are clipped to the card
+ *  bounds so long custom strings can't spill over the wallpaper (real OS
+ *  truncates instead). */
+function notificationCardSvg(
+  app: { name: string; subtitle: string; color: string },
+  cardX: number,
+  cardY: number,
+  cardW: number,
+  cardH: number,
+  cardR: number,
+  bg: string,
+  fg: string,
+  fgDim: string,
+  compact = false,
+  clipId = "sc-clip"
+): string {
+  const clipDef =
+    `<clipPath id="${clipId}"><rect x="${n(cardX)}" y="${n(cardY)}" width="${n(cardW)}" height="${n(cardH)}" rx="${n(cardR)}"/></clipPath>`;
+  if (compact) {
+    const icon = cardH * 0.26;
+    const ix = cardX + cardH * 0.18;
+    const iy = cardY + cardH * 0.08;
+    const titleX = ix + icon + cardH * 0.14;
+    const titleSize = cardH * 0.2;
+    return [
+      clipDef,
+      `<rect x="${n(cardX)}" y="${n(cardY)}" width="${n(cardW)}" height="${n(cardH)}" rx="${n(cardR)}" fill="${bg}"/>`,
+      `<path d="${superellipseSvg(ix, iy, icon, icon)}" fill="${app.color}"/>`,
+      `<g clip-path="url(#${clipId})">`,
+      `<text x="${n(titleX)}" y="${n(cardY + cardH * 0.12)}" font-size="${n(titleSize)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(app.name)}</text>`,
+      `</g>`
+    ].join("");
+  }
+  const icon = cardH * 0.6;
+  const ix = cardX + cardH * 0.18;
+  const iy = cardY + (cardH - icon) / 2;
+  const titleX = ix + icon + cardH * 0.18;
+  const titleSize = cardH * 0.24;
+  const subSize = cardH * 0.2;
+  return [
+    clipDef,
+    `<rect x="${n(cardX)}" y="${n(cardY)}" width="${n(cardW)}" height="${n(cardH)}" rx="${n(cardR)}" fill="${bg}"/>`,
+    `<path d="${superellipseSvg(ix, iy, icon, icon)}" fill="${app.color}"/>`,
+    `<g clip-path="url(#${clipId})">`,
+    `<text x="${n(titleX)}" y="${n(cardY + cardH * 0.34)}" font-size="${n(titleSize)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(app.name)}</text>`,
+    `<text x="${n(titleX)}" y="${n(cardY + cardH * 0.72)}" font-size="${n(subSize)}" font-weight="400" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(app.subtitle)}</text>`,
+    `</g>`
+  ].join("");
+}
+
+/** Slim header bar peeking below the front of the bottom-anchored iOS stack:
+ *  app icon + name, bottom-aligned so the visible strip shows complete
+ *  content (never sliced text). */
+function notificationBarSvg(
+  app: { name: string; subtitle: string; color: string },
+  barX: number,
+  barY: number,
+  barW: number,
+  barH: number,
+  barR: number,
+  bg: string,
+  fg: string,
+  clipId = "sc-clip"
+): string {
+  const pad = barH * 0.08;
+  const ch = barH * 0.5;
+  const top = barY + barH - pad - ch;
+  const icon = ch;
+  const ix = barX + barH * 0.3;
+  const titleX = ix + icon + barH * 0.24;
+  const titleSize = ch * 0.62;
+  return [
+    `<clipPath id="${clipId}"><rect x="${n(barX)}" y="${n(barY)}" width="${n(barW)}" height="${n(barH)}" rx="${n(barR)}"/></clipPath>`,
+    `<rect x="${n(barX)}" y="${n(barY)}" width="${n(barW)}" height="${n(barH)}" rx="${n(barR)}" fill="${bg}"/>`,
+    `<path d="${superellipseSvg(ix, top, icon, icon)}" fill="${app.color}"/>`,
+    `<g clip-path="url(#${clipId})">`,
+    `<text x="${n(titleX)}" y="${n(top + (ch - titleSize * 0.72) / 2)}" font-size="${n(titleSize)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(app.name)}</text>`,
+    `</g>`
+  ].join("");
+}
+
+/** Media controls row (prev / play / next) for the Now Playing card,
+ *  centered at (cx, cy) with overall glyph size s. Vector shapes keep the
+ *  SVG and canvas renderers pixel-identical (no emoji-font dependency). */
+function mediaControlsSvg(cx: number, cy: number, s: number, fg: string): string {
+  const gap = s * 1.7;
+  const h = s * 0.42;
+  const prev = [
+    `<rect x="${n(cx - gap - s * 0.55)}" y="${n(cy - h)}" width="${n(s * 0.16)}" height="${n(s * 0.84)}" rx="${n(s * 0.05)}" fill="${fg}"/>`,
+    `<path d="M ${n(cx - gap + s * 0.42)} ${n(cy - h)} L ${n(cx - gap + s * 0.42)} ${n(cy + h)} L ${n(cx - gap - s * 0.28)} ${n(cy)} Z" fill="${fg}"/>`
+  ].join("");
+  const play =
+    `<path d="M ${n(cx - s * 0.32)} ${n(cy - h)} L ${n(cx - s * 0.32)} ${n(cy + h)} L ${n(cx + s * 0.38)} ${n(cy)} Z" fill="${fg}"/>`;
+  const next = [
+    `<path d="M ${n(cx + gap - s * 0.42)} ${n(cy - h)} L ${n(cx + gap - s * 0.42)} ${n(cy + h)} L ${n(cx + gap + s * 0.28)} ${n(cy)} Z" fill="${fg}"/>`,
+    `<rect x="${n(cx + gap + s * 0.39)}" y="${n(cy - h)}" width="${n(s * 0.16)}" height="${n(s * 0.84)}" rx="${n(s * 0.05)}" fill="${fg}"/>`
+  ].join("");
+  return prev + play + next;
+}
+
 /** Android home-screen folder tile: a rounded square with offset mini-app dots
  *  (a recognizable folder stub) plus the folder's label underneath. */
 function androidFolderSvg(cx: number, cy: number, iconSize: number, color: string, label: string, labelSize: number, fg: string): string {
@@ -384,9 +639,12 @@ function drawAndroidWidgets(
 }
 
 /** True when any element rendered in the top 30% of the screen (status bar,
- *  lock clock/date) is visible and needs the legibility scrim above the media. */
+ *  lock clock/date/icon) is visible and needs the legibility scrim above the media. */
 function showsTopContent(chrome: ScreenChrome): boolean {
-  return chrome.showStatusBar || (chrome.style === "lock" && (chrome.showClock || chrome.showDate));
+  return (
+    chrome.showStatusBar ||
+    (chrome.style === "lock" && (chrome.showClock || chrome.showDate || chrome.showLockIcon === true))
+  );
 }
 
 /** Smooth-corner squircle outline (superellipse) for iOS-style icons. */
@@ -407,12 +665,12 @@ function superellipseSvg(x: number, y: number, w: number, h: number): string {
   return `M ${pts[0]} L ${pts.slice(1).join(" L ")} Z`;
 }
 
-/** Flashlight glyph inside the lock-screen shortcut circle, centered at (cx, cy). */
+/** Flashlight glyph inside the lock-screen shortcut circle, centered at (cx, cy):
+ *  a broad trapezoidal head over a stubby handle (reads as a torch). */
 function flashlightGlyphSvg(cx: number, cy: number, g: number, fg: string): string {
-  const hw = g * 0.31;
   return [
-    `<path d="M ${n(cx - hw)} ${n(cy - g * 0.62)} L ${n(cx + hw)} ${n(cy - g * 0.62)} L ${n(cx + g * 0.2)} ${n(cy - g * 0.28)} L ${n(cx - g * 0.2)} ${n(cy - g * 0.28)} Z" fill="${fg}"/>`,
-    `<rect x="${n(cx - g * 0.11)}" y="${n(cy - g * 0.28)}" width="${n(g * 0.22)}" height="${n(g * 0.78)}" rx="${n(g * 0.07)}" fill="${fg}"/>`
+    `<path d="M ${n(cx - g * 0.42)} ${n(cy - g * 0.62)} L ${n(cx + g * 0.42)} ${n(cy - g * 0.62)} L ${n(cx + g * 0.2)} ${n(cy - g * 0.2)} L ${n(cx - g * 0.2)} ${n(cy - g * 0.2)} Z" fill="${fg}"/>`,
+    `<rect x="${n(cx - g * 0.15)}" y="${n(cy - g * 0.2)}" width="${n(g * 0.3)}" height="${n(g * 0.62)}" rx="${n(g * 0.1)}" fill="${fg}"/>`
   ].join("");
 }
 
@@ -422,6 +680,62 @@ function cameraGlyphSvg(cx: number, cy: number, g: number, fg: string): string {
     `<rect x="${n(cx - g * 0.16)}" y="${n(cy - g * 0.44)}" width="${n(g * 0.32)}" height="${n(g * 0.14)}" rx="${n(g * 0.05)}" fill="${fg}"/>`,
     `<rect x="${n(cx - g * 0.5)}" y="${n(cy - g * 0.32)}" width="${n(g)}" height="${n(g * 0.68)}" rx="${n(g * 0.14)}" fill="${fg}"/>`,
     `<circle cx="${n(cx)}" cy="${n(cy + g * 0.02)}" r="${n(g * 0.19)}" fill="none" stroke="${fg}" stroke-width="${n(g * 0.09)}"/>`
+  ].join("");
+}
+
+/** Wallet glyph inside the lock-screen shortcut circle: a card body with a
+ *  pocket slit and a clasp dot in a contrasting detail tone (a translucent
+ *  button-background cutout would vanish on the light body). */
+function walletGlyphSvg(cx: number, cy: number, g: number, fg: string, detail: string): string {
+  const x = cx - g * 0.44;
+  const y = cy - g * 0.3;
+  const w = g * 0.88;
+  const h = g * 0.6;
+  return [
+    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(g * 0.12)}" fill="${fg}"/>`,
+    `<rect x="${n(x)}" y="${n(cy - g * 0.04)}" width="${n(w)}" height="${n(g * 0.08)}" fill="${detail}"/>`,
+    `<circle cx="${n(cx + g * 0.26)}" cy="${n(cy + g * 0.14)}" r="${n(g * 0.06)}" fill="${detail}"/>`
+  ].join("");
+}
+
+/** Do-not-disturb crescent: a solid disc with an offset punch-out in the
+ *  button background color, centered at (cx, cy). */
+function dndGlyphSvg(cx: number, cy: number, g: number, fg: string, bg: string): string {
+  return [
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(g * 0.3)}" fill="${fg}"/>`,
+    `<circle cx="${n(cx + g * 0.13)}" cy="${n(cy - g * 0.08)}" r="${n(g * 0.25)}" fill="${bg}"/>`
+  ].join("");
+}
+
+/** Padlock icon for the top of the lock screen. `top` is the shackle top;
+ *  `hole` is the keyhole color (contrasting with the body). */
+function padlockSvg(cx: number, top: number, s: number, fg: string, hole: string): string {
+  const bodyW = s;
+  const bodyH = s * 0.78;
+  const bodyX = cx - bodyW / 2;
+  const bodyY = top + s * 0.44;
+  const r = s * 0.28;
+  return [
+    `<path d="M ${n(cx - r)} ${n(bodyY)} L ${n(cx - r)} ${n(bodyY - s * 0.08)} A ${n(r)} ${n(r)} 0 0 1 ${n(cx + r)} ${n(bodyY - s * 0.08)} L ${n(cx + r)} ${n(bodyY)}" fill="none" stroke="${fg}" stroke-width="${n(s * 0.15)}" stroke-linecap="round"/>`,
+    `<rect x="${n(bodyX)}" y="${n(bodyY)}" width="${n(bodyW)}" height="${n(bodyH)}" rx="${n(s * 0.16)}" fill="${fg}"/>`,
+    `<circle cx="${n(cx)}" cy="${n(bodyY + bodyH * 0.42)}" r="${n(s * 0.09)}" fill="${hole}"/>`
+  ].join("");
+}
+
+/** Fingerprint hint for the Android lock screen (UDFPS sensor mark), centered
+ *  at (cx, cy) with outer radius r: broken concentric rings + center dot. */
+function fingerprintSvg(cx: number, cy: number, r: number, fg: string): string {
+  const sw = r * 0.14;
+  const ring = (frac: number, dash: number, rot: number): string => {
+    const c = 2 * Math.PI * r * frac;
+    const len = c * dash;
+    return `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r * frac)}" fill="none" stroke="${fg}" stroke-width="${n(sw)}" stroke-linecap="round" stroke-dasharray="${n(len)} ${n(c - len)}" transform="rotate(${rot} ${n(cx)} ${n(cy)})"/>`;
+  };
+  return [
+    ring(1, 0.72, -90),
+    ring(0.68, 0.58, 50),
+    ring(0.38, 0.45, 190),
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r * 0.12)}" fill="${fg}"/>`
   ].join("");
 }
 
@@ -443,7 +757,34 @@ function androidGoogleGlyphSvg(cx: number, cy: number, g: number): string {
  *  `uid` disambiguates gradient ids when the chrome appears multiple times.
  *  `frame` drives the per-device geometry (island, status bar metrics, dock). */
 export function screenChromeElements(chrome: ScreenChrome, w: number, h: number, uid = "sc", frame?: MockupFrame): string {
-  const { fg, fgDim, topFrom, dockBg, indicator, circleBg, circleRing, notifBg } = chromePalette(chrome);
+  const { under, over } = screenChromeParts(chrome, w, h, uid, frame);
+  return under.join("") + over.join("");
+}
+
+/** Under-subject lock layer for the depth effect: wallpaper dim, top scrim,
+ *  lock clock/date and widgets. Painted below the subject cutout. */
+export function screenClockElements(chrome: ScreenChrome, w: number, h: number, uid = "sc", frame?: MockupFrame): string {
+  return screenChromeParts(chrome, w, h, uid, frame).under.join("");
+}
+
+/** Over-subject lock layer for the depth effect: shortcuts, docks, status
+ *  bar, lock icon, notifications, player, hint and indicator. Painted above
+ *  the subject cutout. */
+export function screenOverlayElements(chrome: ScreenChrome, w: number, h: number, uid = "sc", frame?: MockupFrame): string {
+  return screenChromeParts(chrome, w, h, uid, frame).over.join("");
+}
+
+/** Splits the chrome into the under/over subject layers (see above). The
+ *  concatenation is byte-identical to the legacy single-blob output; only
+ *  the grouping changed, and the groups never overlap. */
+function screenChromeParts(
+  chrome: ScreenChrome,
+  w: number,
+  h: number,
+  uid = "sc",
+  frame?: MockupFrame
+): { under: string[]; over: string[] } {
+  const { fg, fgDim, topFrom, dockBg, indicator, circleBg, circleRing } = chromePalette(chrome);
   const spec = getChromeSpec(frame);
   const os = chrome.os ?? "ios";
   // Effective overrides: a per-chrome color beats the theme-derived default.
@@ -454,10 +795,41 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
   // Lock clock geometry: per-chrome factors override the frame's defaults.
   const clockSizeFactor = chrome.clockSizeFactor ?? spec.clockSizeFactor;
   const clockYFactor = chrome.clockYFactor ?? spec.clockYFactor;
-  const parts: string[] = [];
+  // Modern lock-screen resolvers (all default to the legacy look when unset).
+  const clockWeight = lockClockWeight(chrome);
+  const clockFamily = lockClockFontFamily(chrome.clockFont);
+  const clockLayout = lockClockLayout(chrome);
+  const notifStyle = lockNotificationStyle(chrome);
+  const widgets = lockWidgetList(chrome);
+  const showWidgets = showsLockWidgets(chrome, os);
+  const showNowPlaying = showsNowPlaying(chrome, os);
+  const showLockIcon = chrome.style === "lock" && os !== "desktop" && chrome.showLockIcon === true;
+  const showHint = chrome.style === "lock" && os !== "desktop" && chrome.showLockHint === true;
+  const hole = chrome.theme === "dark" ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.85)";
+  // Translucent lock surfaces follow the Liquid Glass slider; identical to
+  // the legacy fills when the slider is unset.
+  const notifBg = lockSurfaceBg(chrome);
+  // iOS anchors the lock bottom block (notifications, player) at the screen
+  // bottom like the real lock screen; Android keeps the top-anchored flow.
+  const bottomAnchored = chrome.style === "lock" && os === "ios";
+  // Corner shortcut geometry (fixed bottom row); the bottom-anchored block
+  // stacks above it.
+  const shotD = w * 0.13;
+  const shotCy = h - shotD / 2 - h * 0.055;
+  const shotTop = shotCy - shotD / 2;
+  const shortcutsOn = lockShortcutsVisible(chrome, os, spec);
+  // Paint groups for the depth-effect sandwich (under/over the subject).
+  const under: string[] = [];
+  const over: string[] = [];
+
+  // Wallpaper dim behind the lock chrome (modern-OS legibility scrim).
+  const dim = chrome.style === "lock" && os !== "desktop" ? lockDimAlpha(chrome) : 0;
+  if (dim > 0) {
+    under.push(`<rect x="0" y="0" width="${n(w)}" height="${n(h)}" fill="#000000" opacity="${Math.round(dim * 100) / 100}"/>`);
+  }
 
   if (showsTopContent(chrome)) {
-    parts.push(
+    under.push(
       `<defs><linearGradient id="${uid}-top" x1="0" y1="0" x2="0" y2="1">` +
         `<stop offset="0" stop-color="${topFrom}"/><stop offset="1" stop-color="rgba(0,0,0,0)"/>` +
         `</linearGradient></defs>`,
@@ -465,16 +837,40 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
     );
   }
 
-  if (chrome.style === "lock" && os === "ios" && chrome.showLockShortcuts && spec.lockShortcuts) {
-    // Flashlight / camera shortcuts near the bottom edges, like iOS.
-    const d = w * 0.13;
-    const cy = h - d / 2 - h * 0.055;
+  // Bottom legibility scrim for the bottom-anchored iOS lock block.
+  const showsBottomContent = bottomAnchored && (chrome.showNotifications === true || showNowPlaying);
+  if (showsBottomContent) {
+    over.push(
+      `<defs><linearGradient id="${uid}-bottom" x1="0" y1="0" x2="0" y2="1">` +
+        `<stop offset="0" stop-color="rgba(0,0,0,0)"/><stop offset="1" stop-color="${topFrom}"/>` +
+        `</linearGradient></defs>`,
+      `<rect x="0" y="${n(h * 0.6)}" width="${n(w)}" height="${n(h * 0.4)}" fill="url(#${uid}-bottom)"/>`
+    );
+  }
+
+  if (shortcutsOn) {
+    // Corner shortcuts near the bottom edges (customizable on modern OS).
+    const d = shotD;
+    const cy = shotCy;
     const g = d * 0.44;
-    for (const dir of [-1, 1]) {
+    const sides: Array<{ dir: number; kind: LockShortcutKind }> = [
+      { dir: -1, kind: lockShortcutKind("left", chrome) },
+      { dir: 1, kind: lockShortcutKind("right", chrome) }
+    ];
+    // Wallet slit/clasp tone contrasting with the glyph body.
+    const walletDetail = chrome.theme === "dark" ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.8)";
+    for (const { dir, kind } of sides) {
+      if (kind === "none") continue;
       const cx = w / 2 + dir * w * 0.346;
-      parts.push(
+      over.push(
         `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(d / 2)}" fill="${circleBg}" stroke="${circleRing}" stroke-width="${n(h * 0.0012)}"/>`,
-        dir < 0 ? flashlightGlyphSvg(cx, cy, g, fg) : cameraGlyphSvg(cx, cy, g, fg)
+        kind === "flashlight"
+          ? flashlightGlyphSvg(cx, cy, g, fg)
+          : kind === "camera"
+            ? cameraGlyphSvg(cx, cy, g, fg)
+            : kind === "wallet"
+              ? walletGlyphSvg(cx, cy, g, fg, walletDetail)
+              : dndGlyphSvg(cx, cy, g, fg, circleBg)
       );
     }
   }
@@ -488,11 +884,11 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
     const barH = h * 0.05;
     const barX = (w - barW) / 2;
     const barY = statusH + h * 0.018;
-    parts.push(`<rect x="${n(barX)}" y="${n(barY)}" width="${n(barW)}" height="${n(barH)}" rx="${n(barH / 2)}" fill="rgba(255,255,255,0.94)"/>`);
+    over.push(`<rect x="${n(barX)}" y="${n(barY)}" width="${n(barW)}" height="${n(barH)}" rx="${n(barH / 2)}" fill="rgba(255,255,255,0.94)"/>`);
     const gY = barY + barH / 2;
     const gScale = barH * 0.5;
-    parts.push(androidGoogleGlyphSvg((barX + barH * 0.8), gY, gScale));
-    parts.push(
+    over.push(androidGoogleGlyphSvg((barX + barH * 0.8), gY, gScale));
+    over.push(
       `<text x="${n(barX + barH * 1.7)}" y="${n(barY + barH * 0.36)}" font-size="${n(barH * 0.42)}" font-weight="400" fill="#9aa0a6" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc("Search")}</text>`
     );
 
@@ -504,7 +900,7 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
       const widgetTop = barY + barH + h * 0.03;
       const widgetH = grid.widgetRowHeight;
       const widgets = (chrome.widgets ?? []).slice(0, 2);
-      parts.push(androidWidgetsSvg(widgets, w, widgetTop, widgetH, h, fg));
+      over.push(androidWidgetsSvg(widgets, w, widgetTop, widgetH, h, fg));
     }
     if (grid.fits) {
       const folders = chrome.folders ?? [];
@@ -517,16 +913,16 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
         if (i < apps.length) {
           const app = apps[i]!;
           const labelY = grid.labelY(cy);
-          parts.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(grid.iconSize / 2)}" fill="${escapeMarkup(app.color)}"/>`);
+          over.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(grid.iconSize / 2)}" fill="${escapeMarkup(app.color)}"/>`);
           if (app.emoji) {
-            parts.push(`<text x="${n(cx)}" y="${n(cy - grid.iconSize * 0.12)}" font-size="${n(grid.iconSize * 0.78)}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(app.emoji)}</text>`);
+            over.push(`<text x="${n(cx)}" y="${n(cy - grid.iconSize * 0.12)}" font-size="${n(grid.iconSize * 0.78)}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(app.emoji)}</text>`);
           }
-          parts.push(
+          over.push(
             `<text x="${n(cx)}" y="${n(labelY)}" font-size="${n(grid.labelSize)}" font-weight="500" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${esc(app.label || "App")}</text>`
           );
         } else {
           const folder = folders[i - apps.length]!;
-          parts.push(androidFolderSvg(cx, cy, grid.iconSize, folder.color, folder.label, grid.labelSize, fg));
+          over.push(androidFolderSvg(cx, cy, grid.iconSize, folder.color, folder.label, grid.labelSize, fg));
         }
       }
     }
@@ -539,7 +935,7 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
     const dockY = h - dockHPx - h * spec.dock.bottomOffset;
     const dockBar = dockHPx * 0.9;
     const dockBarY = dockY + (dockHPx - dockBar) / 2;
-    parts.push(`<rect x="${n(dockX)}" y="${n(dockBarY)}" width="${n(dockW)}" height="${n(dockBar)}" rx="${n(dockBar / 2)}" fill="${dockBackground}"/>`);
+    over.push(`<rect x="${n(dockX)}" y="${n(dockBarY)}" width="${n(dockW)}" height="${n(dockBar)}" rx="${n(dockBar / 2)}" fill="${dockBackground}"/>`);
     const dsize = dockHPx * 0.72;
     const dgap = (dockW - dsize * dockIcons) / (dockIcons + 1);
     const diconY = dockBarY + (dockBar - dsize) / 2;
@@ -547,7 +943,7 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
     ANDROID_DOCK_COLORS.forEach((color, i) => {
       const diconX = dockX + dgap + i * (dsize + dgap);
       const tile = aCustomIcons?.[i];
-      parts.push(
+      over.push(
         tile
           ? `<circle cx="${n(diconX + dsize / 2)}" cy="${n(diconY + dsize / 2)}" r="${n(dsize / 2)}" fill="${escapeMarkup(tile.color)}"/>` +
             (tile.emoji
@@ -562,7 +958,7 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
     const dockH = h * spec.dock.height;
     const dockX = (w - dockW) / 2;
     const dockY = h - dockH - h * spec.dock.bottomOffset;
-    parts.push(`<rect x="${n(dockX)}" y="${n(dockY)}" width="${n(dockW)}" height="${n(dockH)}" rx="${n(dockH * 0.4)}" fill="${dockBackground}"/>`);
+    over.push(`<rect x="${n(dockX)}" y="${n(dockY)}" width="${n(dockW)}" height="${n(dockH)}" rx="${n(dockH * 0.4)}" fill="${dockBackground}"/>`);
     const size = w * spec.dock.iconSize;
     const gap = (dockW - size * 4) / 5;
     const iconY = dockY + (dockH - size) / 2;
@@ -572,14 +968,14 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
       const tile = customIcons?.[i];
       if (tile) {
         // Custom launcher tile: colored rounded square + optional emoji glyph.
-        parts.push(`<path d="${superellipseSvg(iconX, iconY, size, size)}" fill="${escapeMarkup(tile.color)}"/>`);
+        over.push(`<path d="${superellipseSvg(iconX, iconY, size, size)}" fill="${escapeMarkup(tile.color)}"/>`);
         if (tile.emoji) {
-          parts.push(
+          over.push(
             `<text x="${n(iconX + size / 2)}" y="${n(iconY + size * 0.15)}" font-size="${n(size * 0.72)}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(tile.emoji)}</text>`
           );
         }
       } else {
-        parts.push(`<path d="${superellipseSvg(iconX, iconY, size, size)}" fill="${color}"/>`);
+        over.push(`<path d="${superellipseSvg(iconX, iconY, size, size)}" fill="${color}"/>`);
       }
     });
     if (customIcons) {
@@ -587,7 +983,7 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
       customIcons.forEach((tile, i) => {
         if (tile.label) {
           const iconX = dockX + gap + i * (size + gap);
-          parts.push(
+          over.push(
             `<text x="${n(iconX + size / 2)}" y="${n(iconY + size + labelH * 0.35)}" font-size="${n(labelH)}" font-weight="500" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(tile.label)}</text>`
           );
         }
@@ -604,21 +1000,54 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
     const rowCenter = textTop + timeSize * 0.36;
     const glyphH = h * spec.statusBarFontSize * (0.026 / 0.021);
     const px = w / 390;
-    parts.push(
-      `<text x="${n(textX)}" y="${n(textTop)}" font-size="${n(timeSize)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(chrome.time)}</text>`
-    );
+    // Dynamic Island lock screens show no status-bar clock (the big lock
+    // clock serves instead); the island itself lives in the frame SVG skin.
+    // Home screens and notch/punch-hole frames keep the time.
+    const showStatusTime = !(chrome.style === "lock" && os === "ios" && frameHasDynamicIsland(frame));
+    if (showStatusTime) {
+      // Long custom time strings are clipped to the left strip so they can't
+      // spill into the island area (real OS constrains the time width).
+      const timeClip = cardClipId(uid, 0, 0, w * 0.4, h * 0.1);
+      over.push(
+        `<clipPath id="${timeClip}"><rect x="0" y="0" width="${n(w * 0.4)}" height="${n(h * 0.1)}"/></clipPath>`,
+        `<g clip-path="url(#${timeClip})">`,
+        `<text x="${n(textX)}" y="${n(textTop)}" font-size="${n(timeSize)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(chrome.time)}</text>`,
+        `</g>`
+      );
+    }
 
-    // Battery (rightmost), inset from the frame's right edge.
+    // Battery (rightmost), inset from the frame's right edge. The charge
+    // level drives the fill (red at ≤20%); the % number uses a difference
+    // blend so it knocks out over both the fill and the background, like
+    // the iOS 16+ battery glyph.
+    const batteryLevel = lockBatteryLevel(chrome);
+    const batteryFg = chrome.batteryCharging === true ? "#34c759" : batteryLevel <= 20 ? "#ff453a" : fg;
     const bw = w * 0.062;
     const bh = h * 0.015;
     const bx = w * (1 - spec.statusBarRightInset) - bw;
     const by = rowCenter - bh / 2;
     const cy = rowCenter;
-    parts.push(
-      `<rect x="${n(bx)}" y="${n(by)}" width="${n(bw)}" height="${n(bh)}" rx="${n(bh / 2.5)}" fill="none" stroke="${fg}" stroke-width="${n(1.3 * px)}"/>`,
-      `<rect x="${n(bx + bw + 1.5 * px)}" y="${n(cy - h * 0.0036)}" width="${n(h * 0.002)}" height="${n(h * 0.0072)}" rx="${n(h * 0.001)}" fill="${fg}"/>`,
-      `<rect x="${n(bx + 2 * px)}" y="${n(by + 2 * px)}" width="${n((bw - 4 * px) * 0.55)}" height="${n(bh - 4 * px)}" rx="${n((bh - 4 * px) / 2.5)}" fill="${fg}"/>`
+    over.push(
+      `<rect x="${n(bx)}" y="${n(by)}" width="${n(bw)}" height="${n(bh)}" rx="${n(bh / 2.5)}" fill="none" stroke="${batteryFg}" stroke-width="${n(1.3 * px)}"/>`,
+      `<rect x="${n(bx + bw + 1.5 * px)}" y="${n(cy - h * 0.0036)}" width="${n(h * 0.002)}" height="${n(h * 0.0072)}" rx="${n(h * 0.001)}" fill="${batteryFg}"/>`,
+      `<rect x="${n(bx + 2 * px)}" y="${n(by + 2 * px)}" width="${n((bw - 4 * px) * (batteryLevel / 100))}" height="${n(bh - 4 * px)}" rx="${n((bh - 4 * px) / 2.5)}" fill="${batteryFg}"/>`
     );
+    if (chrome.showBatteryPercentage === true) {
+      const pctSize = bh * 0.66;
+      // The charging bolt occupies the left slot, so the number shifts right.
+      const pctX = chrome.batteryCharging === true ? bx + bw * 0.64 : bx + bw / 2;
+      over.push(
+        `<text x="${n(pctX)}" y="${n(by + (bh - pctSize * 0.72) / 2)}" font-size="${n(pctSize)}" font-weight="700" fill="#ffffff" style="mix-blend-mode:difference" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${batteryLevel}</text>`
+      );
+    }
+    if (chrome.batteryCharging === true) {
+      // Lightning bolt inside the battery body (charging glyph).
+      const bs = bh;
+      const bcx = bx + bw * 0.28;
+      over.push(
+        `<path d="M ${n(bcx + bs * 0.12)} ${n(cy - bs * 0.36)} L ${n(bcx - bs * 0.16)} ${n(cy + bs * 0.03)} L ${n(bcx - bs * 0.02)} ${n(cy + bs * 0.03)} L ${n(bcx - bs * 0.12)} ${n(cy + bs * 0.36)} L ${n(bcx + bs * 0.16)} ${n(cy - bs * 0.05)} L ${n(bcx + bs * 0.02)} ${n(cy - bs * 0.05)} Z" fill="#ffffff"/>`
+      );
+    }
 
     // Wi-Fi fan: three ~90° arcs opening upward from a vertex dot,
     // bottom-aligned with the battery like the real status bar row.
@@ -627,25 +1056,24 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
     const radii = [w * 0.0272, w * 0.0187, w * 0.0103];
     const sw = Math.max(1.1, w * 0.0042);
     if (os === "android") {
-      // Android (Material-style) Wi-Fi: the same 90° arcs but drawn dotted
-      // (the classic Material wave markup), with a smaller vertex dot.
-      const dash = Math.max(0.6, sw * 0.5);
-      const gap = Math.max(0.6, sw * 0.6);
+      // Android (Material-style) Wi-Fi: solid 90° arcs (steady-state Pixel
+      // fan — dotted would read as "connecting"), with a smaller vertex dot.
+      const k = Math.SQRT1_2;
       for (const r of radii) {
-        parts.push(
-          `<path d="M ${n(wx - r * Math.SQRT1_2)} ${n(wy - r * Math.SQRT1_2)} A ${n(r)} ${n(r)} 0 0 1 ${n(wx + r * Math.SQRT1_2)} ${n(wy - r * Math.SQRT1_2)}" fill="none" stroke="${fg}" stroke-width="${n(sw)}" stroke-linecap="round" stroke-dasharray="${n(dash)} ${n(gap)}"/>`
+        over.push(
+          `<path d="M ${n(wx - r * k)} ${n(wy - r * k)} A ${n(r)} ${n(r)} 0 0 1 ${n(wx + r * k)} ${n(wy - r * k)}" fill="none" stroke="${fg}" stroke-width="${n(sw)}" stroke-linecap="round"/>`
         );
       }
-      parts.push(`<circle cx="${n(wx)}" cy="${n(wy - sw * 0.1)}" r="${n(sw * 0.6)}" fill="${fg}"/>`);
+      over.push(`<circle cx="${n(wx)}" cy="${n(wy - sw * 0.1)}" r="${n(sw * 0.6)}" fill="${fg}"/>`);
     } else {
       // iOS: solid arcs with a clear vertex dot.
       const k = Math.SQRT1_2;
       for (const r of radii) {
-        parts.push(
+        over.push(
           `<path d="M ${n(wx - r * k)} ${n(wy - r * k)} A ${n(r)} ${n(r)} 0 0 1 ${n(wx + r * k)} ${n(wy - r * k)}" fill="none" stroke="${fg}" stroke-width="${n(sw)}" stroke-linecap="round"/>`
         );
       }
-      parts.push(`<circle cx="${n(wx)}" cy="${n(wy - sw * 0.2)}" r="${n(sw * 0.75)}" fill="${fg}"/>`);
+      over.push(`<circle cx="${n(wx)}" cy="${n(wy - sw * 0.2)}" r="${n(sw * 0.75)}" fill="${fg}"/>`);
     }
 
     // Signal icon left of the Wi-Fi with a clear gap; bar heights stay within
@@ -658,83 +1086,339 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
       // Android-style cellular signal: a filled right triangle.
       const triW = w * 0.028;
       const triH = glyphH * 0.48;
-      parts.push(
+      over.push(
         `<path d="M ${n(sx)} ${n(glyphBottom)} L ${n(sx + triW)} ${n(glyphBottom)} L ${n(sx + triW)} ${n(glyphBottom - triH)} Z" fill="${fg}"/>`
       );
     } else {
       // iOS 4-bar signal, tallest bar kept below the battery height.
-      const barScale = [0.18, 0.28, 0.38, 0.48];
+      const barScale = [0.22, 0.28, 0.38, 0.48];
       barScale.forEach((scale, i) => {
         const bhBar = glyphH * scale;
         const barX = sx + i * barGap;
-        parts.push(`<rect x="${n(barX)}" y="${n(glyphBottom - bhBar)}" width="${n(barW)}" height="${n(bhBar)}" rx="${n(barW / 2)}" fill="${fg}"/>`);
+        over.push(`<rect x="${n(barX)}" y="${n(glyphBottom - bhBar)}" width="${n(barW)}" height="${n(bhBar)}" rx="${n(barW / 2)}" fill="${fg}"/>`);
       });
     }
   }
 
   // Lock-screen clock/date geometry, computed for both the clock block and the
-  // notification cards that stack underneath it.
+  // stack underneath it (widgets → notifications → Now Playing).
   let clockSize = 0;
   let clockY = 0;
   let dateY = 0;
   let dateSize = 0;
+  let compactSize = 0;
+  let compactY = 0;
+  // Android expressive clock: substantially larger, with the date + weather
+  // line below it (Pixel style). iOS keeps the date above the clock.
+  const androidLock = chrome.style === "lock" && os === "android" && clockLayout === "large";
   if (chrome.style === "lock") {
-    clockSize = h * clockSizeFactor;
+    clockSize = h * clockSizeFactor * (androidLock ? 1.4 : 1);
     clockY = h * clockYFactor;
     dateSize = h * 0.028;
-    // iOS shows the date line above the large clock.
-    dateY = chrome.showClock ? clockY - Math.max(dateSize, clockSize * 0.22) * 1.6 : clockY;
+    dateY =
+      androidLock && chrome.showClock
+        ? clockY + clockSize + dateSize * 0.6
+        : chrome.showClock
+          ? clockY - Math.max(dateSize, clockSize * 0.22) * 1.6
+          : clockY;
+    if (clockLayout === "compact") {
+      // iOS 27 compact clock: a small date + time row pinned to the top so
+      // the wallpaper stays uncovered (size/position factors don't apply).
+      const statusH = h * (spec.statusBarTimeY + spec.statusBarFontSize * 1.2);
+      compactSize = h * 0.024;
+      compactY = statusH + h * 0.012 + (showLockIcon ? h * 0.03 : 0);
+    }
   }
 
   if (chrome.style === "lock" && os !== "desktop" && (chrome.showClock || chrome.showDate)) {
-    if (chrome.showDate) {
-      parts.push(
-        `<text x="${n(w / 2)}" y="${n(dateY)}" font-size="${n(dateSize)}" font-weight="600" fill="${clockDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${esc(chrome.date)}</text>`
-      );
-    }
-    if (chrome.showClock) {
-      parts.push(
-        `<text x="${n(w / 2)}" y="${n(clockY)}" font-size="${n(clockSize)}" font-weight="200" fill="${clockColor}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${esc(chrome.time)}</text>`
-      );
+    if (clockLayout === "compact") {
+      const bits: string[] = [];
+      if (chrome.showDate) bits.push(chrome.date);
+      if (chrome.showClock) bits.push(chrome.time);
+      if (bits.length > 0) {
+        under.push(
+          `<text x="${n(w / 2)}" y="${n(compactY)}" font-size="${n(compactSize)}" font-weight="${chrome.clockWeight ?? 600}" fill="${clockColor}" font-family="${clockFamily}" text-anchor="middle" dominant-baseline="hanging">${esc(bits.join("   "))}</text>`
+        );
+      }
+    } else {
+      if (chrome.showDate) {
+        // At a Glance weather suffix on the Android date line (Pixel style).
+        const glance = LOCK_WIDGET_CONTENT.weather;
+        const dateText =
+          androidLock && chrome.showGlanceWeather === true
+            ? `${chrome.date} · ${glance.emoji} ${glance.label}`
+            : chrome.date;
+        under.push(
+          `<text x="${n(w / 2)}" y="${n(dateY)}" font-size="${n(dateSize)}" font-weight="600" fill="${clockDim}" font-family="${clockFamily}" text-anchor="middle" dominant-baseline="hanging">${esc(dateText)}</text>`
+        );
+      }
+      if (chrome.showClock) {
+        under.push(
+          `<text x="${n(w / 2)}" y="${n(clockY)}" font-size="${n(clockSize)}" font-weight="${clockWeight}" fill="${clockColor}" font-family="${clockFamily}" text-anchor="middle" dominant-baseline="hanging">${esc(chrome.time)}</text>`
+        );
+      }
     }
   }
 
-  if (chrome.style === "lock" && os !== "desktop" && chrome.showNotifications === true) {
-    // Lock-screen notification cards stack under the clock.
-    const cardW = w * 0.86;
-    const cardH = h * 0.082;
-    const cardX = (w - cardW) / 2;
-    const cardR = h * 0.015;
-    const gap = h * 0.018;
-    const clockBottom = chrome.showClock ? clockY + clockSize : chrome.showDate ? dateY + dateSize * 1.2 : 0;
-    const cardTop = clockBottom ? clockBottom + h * 0.02 : h * 0.32;
-    notificationApps(chrome).forEach((app, i) => {
-      const cyTop = cardTop + i * (cardH + gap);
-      parts.push(`<rect x="${n(cardX)}" y="${n(cyTop)}" width="${n(cardW)}" height="${n(cardH)}" rx="${n(cardR)}" fill="${notifBg}"/>`);
-      const icon = cardH * 0.6;
-      const ix = cardX + cardH * 0.18;
-      const iy = cyTop + (cardH - icon) / 2;
-      parts.push(`<path d="${superellipseSvg(ix, iy, icon, icon)}" fill="${app.color}"/>`);
-      const titleX = ix + icon + cardH * 0.18;
-      const titleSize = cardH * 0.24;
-      const subSize = cardH * 0.2;
-      parts.push(
-        `<text x="${n(titleX)}" y="${n(cyTop + cardH * 0.34)}" font-size="${n(titleSize)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(app.name)}</text>`,
-        `<text x="${n(titleX)}" y="${n(cyTop + cardH * 0.72)}" font-size="${n(subSize)}" font-weight="400" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(app.subtitle)}</text>`
+  // Bottom edge of the clock block; widgets/notifications/Now Playing stack below it.
+  let clockBottom = 0;
+  if (chrome.style === "lock" && os !== "desktop") {
+    clockBottom =
+      clockLayout === "compact"
+        ? chrome.showClock || chrome.showDate
+          ? compactY + compactSize
+          : 0
+        : androidLock
+          ? chrome.showDate
+            ? dateY + dateSize * 1.2
+            : chrome.showClock
+              ? clockY + clockSize
+              : 0
+          : chrome.showClock
+            ? clockY + clockSize
+            : chrome.showDate
+              ? dateY + dateSize * 1.2
+              : 0;
+  }
+
+  // Lock-state mark: padlock at the top on iOS, fingerprint sensor hint in
+  // the bottom row on Android (like the Pixel UDFPS mark).
+  if (showLockIcon) {
+    if (os === "android") {
+      over.push(fingerprintSvg(w / 2, shotCy, w * 0.055, fg));
+    } else {
+      const statusH = h * (spec.statusBarTimeY + spec.statusBarFontSize * 1.2);
+      over.push(padlockSvg(w / 2, statusH + h * 0.008, h * 0.022, fg, hole));
+    }
+  }
+
+  // Lock-screen widgets row under the clock: compact inline tiles on iOS,
+  // At a Glance pills on Android.
+  let widgetsBottom = 0;
+  if (showWidgets) {
+    const widgetsTop = clockBottom ? clockBottom + h * 0.015 : h * 0.3;
+    const count = widgets.length;
+    const compactTiles = os === "ios";
+    const gapW = w * 0.02;
+    const pillW = Math.min(w * (compactTiles ? 0.22 : 0.28), (w * 0.9 - gapW * (count - 1)) / count);
+    const pillH = h * (compactTiles ? 0.03 : 0.04);
+    const totalW = pillW * count + gapW * (count - 1);
+    let px = (w - totalW) / 2;
+    const labelSize = h * (compactTiles ? 0.0145 : 0.017);
+    const pillRx = pillH * (compactTiles ? 0.4 : 0.32);
+    for (const widget of widgets) {
+      const content = LOCK_WIDGET_CONTENT[widget.type] ?? LOCK_WIDGET_CONTENT.weather;
+      under.push(`<rect x="${n(px)}" y="${n(widgetsTop)}" width="${n(pillW)}" height="${n(pillH)}" rx="${n(pillRx)}" fill="${notifBg}"/>`);
+      under.push(
+        `<text x="${n(px + pillW / 2)}" y="${n(widgetsTop + pillH * 0.24)}" font-size="${n(labelSize)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${esc(`${content.emoji} ${content.label}`)}</text>`
       );
-    });
+      px += pillW + gapW;
+    }
+    widgetsBottom = widgetsTop + pillH;
+  }
+
+  // Notification block edges; on iOS the block is bottom-anchored (above the
+  // shortcuts/indicator) like the real lock screen, and the Now Playing card
+  // sits above it. Android keeps the top-anchored flow under the clock.
+  let notifBottom = 0;
+  let notifTop = 0;
+  if (chrome.style === "lock" && os !== "desktop" && chrome.showNotifications === true) {
+    const apps = notificationApps(chrome);
+    // Bottom edge for the iOS-anchored block.
+    let stackBottom = 0;
+    if (bottomAnchored) {
+      const lowEdge = shortcutsOn
+        ? shotTop
+        : spec.homeIndicator
+          ? h - h * spec.homeIndicator.height - h * spec.homeIndicator.bottomOffset
+          : h;
+      stackBottom = lowEdge - h * 0.02;
+    }
+    if (notifStyle === "icons") {
+      // Compact view: a row of app dots (bottom-anchored on iOS).
+      const r = h * 0.016;
+      const gapI = w * 0.03;
+      const totalW = apps.length * r * 2 + (apps.length - 1) * gapI;
+      let ix = (w - totalW) / 2 + r;
+      let cyI: number;
+      if (bottomAnchored) {
+        cyI = stackBottom - r;
+      } else {
+        const anchor = widgetsBottom || clockBottom;
+        const cardTop = anchor ? anchor + h * 0.02 : h * 0.32;
+        cyI = cardTop + r + h * 0.008;
+      }
+      for (const app of apps) {
+        over.push(`<circle cx="${n(ix)}" cy="${n(cyI)}" r="${n(r)}" fill="${app.color}"/>`);
+        ix += r * 2 + gapI;
+      }
+      notifTop = cyI - r;
+      notifBottom = bottomAnchored ? stackBottom : cyI + r;
+    } else if (notifStyle === "count") {
+      // iOS Display As → Count: an "N Notifications" capsule (bottom-anchored
+      // on iOS, below the clock otherwise).
+      const pillH = h * 0.045;
+      const pillW = w * 0.4;
+      const pillX = (w - pillW) / 2;
+      let pillTop: number;
+      if (bottomAnchored) {
+        pillTop = stackBottom - pillH;
+      } else {
+        const anchor = widgetsBottom || clockBottom;
+        pillTop = anchor ? anchor + h * 0.02 : h * 0.32;
+      }
+      const label = `${apps.length} Notification${apps.length === 1 ? "" : "s"}`;
+      const labelSize = h * 0.018;
+      over.push(`<rect x="${n(pillX)}" y="${n(pillTop)}" width="${n(pillW)}" height="${n(pillH)}" rx="${n(pillH / 2)}" fill="${notifBg}"/>`);
+      over.push(
+        `<text x="${n(w / 2)}" y="${n(pillTop + (pillH - labelSize * 0.72) / 2)}" font-size="${n(labelSize)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${esc(label)}</text>`
+      );
+      notifTop = pillTop;
+      notifBottom = bottomAnchored ? stackBottom : pillTop + pillH;
+    } else if (notifStyle === "stack" && bottomAnchored) {
+      // Real iOS stack: front full card on top, slim header bars peeking
+      // below it (newest on top, like Display As → Stack).
+      const cardW = w * 0.9;
+      const cardH = h * 0.09;
+      const cardX = (w - cardW) / 2;
+      const cardR = h * 0.015;
+      if (apps.length === 1) {
+          const top = stackBottom - cardH;
+          over.push(notificationCardSvg(apps[0]!, cardX, top, cardW, cardH, cardR, notifBg, fg, fgDim, false, cardClipId(uid, cardX, top, cardW, cardH)));
+          notifTop = top;
+          notifBottom = stackBottom;
+        } else {
+          const barH = cardH * 0.55;
+          const overlap = cardH * 0.2;
+          const pitch = cardH * 0.32;
+          const totalH = cardH - overlap + (apps.length - 2) * pitch + barH;
+          const frontTop = stackBottom - totalH;
+          for (let k = apps.length - 1; k >= 1; k--) {
+            const barTop = frontTop + cardH - overlap + (k - 1) * pitch;
+            over.push(notificationBarSvg(apps[k]!, cardX, barTop, cardW, barH, cardR, lockStackCardBg(chrome, k), fg, cardClipId(uid, cardX, barTop, cardW, barH)));
+          }
+          over.push(notificationCardSvg(apps[0]!, cardX, frontTop, cardW, cardH, cardR, notifBg, fg, fgDim, false, cardClipId(uid, cardX, frontTop, cardW, cardH)));
+          notifTop = frontTop;
+          notifBottom = stackBottom;
+        }
+    } else if (notifStyle === "stack") {
+      // Android/top-flow stack: overlapped deck fanning upward.
+      const anchor = widgetsBottom || clockBottom;
+      const cardTop = anchor ? anchor + h * 0.02 : h * 0.32;
+      const cardW = w * 0.9;
+      const cardH = h * 0.09;
+      const cardX = (w - cardW) / 2;
+      const cardR = h * 0.015;
+      const step = cardH * 0.3;
+      const frontTop = cardTop + (apps.length - 1) * step;
+      for (let k = apps.length - 1; k >= 0; k--) {
+        const app = apps[k]!;
+        const bg = k === 0 ? notifBg : lockStackCardBg(chrome, k);
+        const cyTop = frontTop - k * step;
+        over.push(notificationCardSvg(app, cardX, cyTop, cardW, cardH, cardR, bg, fg, fgDim, k !== 0, cardClipId(uid, cardX, cyTop, cardW, cardH)));
+      }
+      notifTop = cardTop;
+      notifBottom = frontTop + cardH;
+    } else {
+      // Full notification cards: a bottom-anchored list on iOS, stacked
+      // under the clock otherwise.
+      const cardW = w * 0.9;
+      const cardH = h * 0.09;
+      const cardX = (w - cardW) / 2;
+      const cardR = h * 0.015;
+      const gap = h * 0.018;
+      let top: number;
+      if (bottomAnchored) {
+        top = stackBottom - (apps.length * (cardH + gap) - gap);
+      } else {
+        const anchor = widgetsBottom || clockBottom;
+        top = anchor ? anchor + h * 0.02 : h * 0.32;
+      }
+      apps.forEach((app, i) => {
+        const cyTop = top + i * (cardH + gap);
+        over.push(notificationCardSvg(app, cardX, cyTop, cardW, cardH, cardR, notifBg, fg, fgDim, false, cardClipId(uid, cardX, cyTop, cardW, cardH)));
+      });
+      notifTop = top;
+      notifBottom = bottomAnchored ? stackBottom : top + apps.length * (cardH + gap) - gap;
+    }
+  }
+
+  // Now Playing card: above the notifications on iOS (like the real player),
+  // below them on Android.
+  if (showNowPlaying) {
+    const npH = h * 0.125;
+    const npW = w * 0.9;
+    const npX = (w - npW) / 2;
+    const npR = h * 0.016;
+    let npTop: number;
+    if (bottomAnchored && notifBottom) {
+      // Never overlap the clock/widgets above: in over-constrained scenes
+      // (huge clock + full bottom block) the player yields downward instead.
+      npTop = Math.max(notifTop - h * 0.015 - npH, (widgetsBottom || clockBottom) + h * 0.015);
+    } else {
+      const anchor = notifBottom || widgetsBottom || clockBottom;
+      npTop = anchor ? anchor + h * 0.015 : h * 0.32;
+    }
+    const np = lockNowPlaying(chrome);
+    const npClip = cardClipId(uid, npX, npTop, npW, npH);
+    over.push(`<clipPath id="${npClip}"><rect x="${n(npX)}" y="${n(npTop)}" width="${n(npW)}" height="${n(npH)}" rx="${n(npR)}"/></clipPath>`);
+    over.push(`<rect x="${n(npX)}" y="${n(npTop)}" width="${n(npW)}" height="${n(npH)}" rx="${n(npR)}" fill="${notifBg}"/>`);
+    const artS = npH * 0.46;
+    const artX = npX + npH * 0.15;
+    const artY = npTop + (npH - artS) / 2;
+    over.push(`<rect x="${n(artX)}" y="${n(artY)}" width="${n(artS)}" height="${n(artS)}" rx="${n(artS * 0.24)}" fill="${escapeMarkup(np.artColor)}"/>`);
+    const glyphSize = artS * 0.52;
+    over.push(
+      `<text x="${n(artX + artS / 2)}" y="${n(artY + artS * 0.24)}" font-size="${n(glyphSize)}" font-weight="600" fill="#ffffff" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">♪</text>`
+    );
+    const titleX = artX + artS + npH * 0.13;
+    over.push(
+      `<g clip-path="url(#${npClip})">`,
+      `<text x="${n(titleX)}" y="${n(npTop + npH * 0.09)}" font-size="${n(npH * 0.14)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(np.title)}</text>`,
+      `<text x="${n(titleX)}" y="${n(npTop + npH * 0.27)}" font-size="${n(npH * 0.11)}" font-weight="400" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(np.artist)}</text>`
+    );
+    const trackX = titleX;
+    const trackW = npX + npW - titleX - npH * 0.15;
+    const trackY = npTop + npH * 0.47;
+    const trackH = Math.max(2, h * 0.0045);
+    over.push(`<rect x="${n(trackX)}" y="${n(trackY)}" width="${n(trackW)}" height="${n(trackH)}" rx="${n(trackH / 2)}" fill="${fg}" opacity="0.25"/>`);
+    over.push(`<rect x="${n(trackX)}" y="${n(trackY)}" width="${n(trackW * 0.38)}" height="${n(trackH)}" rx="${n(trackH / 2)}" fill="${fg}"/>`);
+    const timeY = npTop + npH * 0.545;
+    const timeSize = npH * 0.085;
+    over.push(
+      `<text x="${n(trackX)}" y="${n(timeY)}" font-size="${n(timeSize)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">1:12</text>`,
+      `<text x="${n(trackX + trackW)}" y="${n(timeY)}" font-size="${n(timeSize)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="end" dominant-baseline="hanging">-2:47</text>`,
+      `</g>`
+    );
+    const cs = npH * 0.105;
+    over.push(mediaControlsSvg(titleX + trackW / 2, npTop + npH * 0.8, cs, fg));
+  }
+
+  // Bottom "swipe to open" hint above the home indicator.
+  if (showHint) {
+    const hintSize = h * 0.016;
+    let hintY: number;
+    if (os === "ios" && spec.homeIndicator) {
+      // A full line of clearance so the hint never touches the pill.
+      hintY = h - h * spec.homeIndicator.height - h * spec.homeIndicator.bottomOffset - h * 0.034;
+    } else {
+      hintY = h - h * 0.04;
+    }
+    over.push(
+      `<text x="${n(w / 2)}" y="${n(hintY)}" font-size="${n(hintSize)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${esc(lockHintLabel(chrome, os))}</text>`
+    );
   }
 
   if (chrome.showHomeIndicator && os === "ios" && spec.homeIndicator) {
     const { bottomOffset, width, height } = spec.homeIndicator;
     const ih = h * height;
     const iw = w * width;
-    parts.push(
+    over.push(
       `<rect x="${n(w / 2 - iw / 2)}" y="${n(h - ih - h * bottomOffset)}" width="${n(iw)}" height="${n(ih)}" rx="${n(ih / 2)}" fill="${indicator}"/>`
     );
   }
 
-  return parts.join("");
+  return { under, over };
 }
 
 /** Full standalone SVG document for the chrome, sized to a w×h viewBox. Used by
@@ -745,6 +1429,18 @@ export function screenChromeElements(chrome: ScreenChrome, w: number, h: number,
  *  `frame` drives the per-device geometry. */
 export function screenChromeSvg(chrome: ScreenChrome, w: number, h: number, uid = "sc", par = "xMidYMid meet", frame?: MockupFrame): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}" width="100%" height="100%" preserveAspectRatio="${par}">${screenChromeElements(chrome, w, h, uid, frame)}</svg>`;
+}
+
+/** Standalone SVG of the under-subject clock layer for the depth effect.
+ *  Same box and params as `screenChromeSvg`. */
+export function screenClockSvg(chrome: ScreenChrome, w: number, h: number, uid = "sc", par = "xMidYMid meet", frame?: MockupFrame): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}" width="100%" height="100%" preserveAspectRatio="${par}">${screenClockElements(chrome, w, h, uid, frame)}</svg>`;
+}
+
+/** Standalone SVG of the over-subject chrome for the depth effect.
+ *  Same box and params as `screenChromeSvg`. */
+export function screenOverlaySvg(chrome: ScreenChrome, w: number, h: number, uid = "sc", par = "xMidYMid meet", frame?: MockupFrame): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}" width="100%" height="100%" preserveAspectRatio="${par}">${screenOverlayElements(chrome, w, h, uid, frame)}</svg>`;
 }
 
 /** Superellipse squircle path on the canvas, mirroring `superellipseSvg`. */
@@ -769,9 +1465,73 @@ function traceSuperellipse(ctx: CanvasRenderingContext2D, x: number, y: number, 
   ctx.closePath();
 }
 
-/** Paints the chrome into the rectangle (x, y, w, h) on a 2D canvas. Mirrors
- *  `screenChromeElements` so the raster exports match the CSS preview. */
-export function drawScreenChrome(
+/** Top-flow anchor numbers for the overlay renderer: bottom of the clock
+ *  block and of the widgets row. Mirrors the SVG inline computation so the
+ *  canvas overlay lands exactly where the preview puts it. */
+export function lockClockAnchor(
+  chrome: ScreenChrome,
+  w: number,
+  h: number,
+  spec: ChromeSpec,
+  os: string
+): { clockBottom: number; widgetsBottom: number } {
+  const clockSizeFactor = chrome.clockSizeFactor ?? spec.clockSizeFactor;
+  const clockYFactor = chrome.clockYFactor ?? spec.clockYFactor;
+  const clockLayout = lockClockLayout(chrome);
+  const showLockIcon = chrome.style === "lock" && os !== "desktop" && chrome.showLockIcon === true;
+  const androidLock = chrome.style === "lock" && os === "android" && clockLayout === "large";
+  let clockSize = 0;
+  let clockY = 0;
+  let dateY = 0;
+  let dateSize = 0;
+  let compactSize = 0;
+  let compactY = 0;
+  if (chrome.style === "lock") {
+    clockSize = h * clockSizeFactor * (androidLock ? 1.4 : 1);
+    clockY = h * clockYFactor;
+    dateSize = h * 0.028;
+    dateY =
+      androidLock && chrome.showClock
+        ? clockY + clockSize + dateSize * 0.6
+        : chrome.showClock
+          ? clockY - Math.max(dateSize, clockSize * 0.22) * 1.6
+          : clockY;
+    if (clockLayout === "compact") {
+      const statusH = h * (spec.statusBarTimeY + spec.statusBarFontSize * 1.2);
+      compactSize = h * 0.024;
+      compactY = statusH + h * 0.012 + (showLockIcon ? h * 0.03 : 0);
+    }
+  }
+  let clockBottom = 0;
+  if (chrome.style === "lock" && os !== "desktop") {
+    clockBottom =
+      clockLayout === "compact"
+        ? chrome.showClock || chrome.showDate
+          ? compactY + compactSize
+          : 0
+        : androidLock
+          ? chrome.showDate
+            ? dateY + dateSize * 1.2
+            : chrome.showClock
+              ? clockY + clockSize
+              : 0
+          : chrome.showClock
+            ? clockY + clockSize
+            : chrome.showDate
+              ? dateY + dateSize * 1.2
+              : 0;
+  }
+  let widgetsBottom = 0;
+  if (showsLockWidgets(chrome, os)) {
+    const pillH = h * (os === "ios" ? 0.03 : 0.04);
+    widgetsBottom = (clockBottom ? clockBottom + h * 0.015 : h * 0.3) + pillH;
+  }
+  return { clockBottom, widgetsBottom };
+}
+
+/** Paints the under-subject lock layer (dim, top scrim, clock, widgets)
+ *  into the rectangle (x, y, w, h). Mirrors `screenClockElements`. */
+export function drawScreenClock(
   ctx: CanvasRenderingContext2D,
   chrome: ScreenChrome,
   x: number,
@@ -780,20 +1540,32 @@ export function drawScreenChrome(
   h: number,
   frame?: MockupFrame
 ): void {
-  const { fg, fgDim, topFrom, dockBg, indicator, circleBg, circleRing, notifBg } = chromePalette(chrome);
+  const { fg, fgDim, topFrom } = chromePalette(chrome);
   const spec = getChromeSpec(frame);
   const os = chrome.os ?? "ios";
   const clockColor = chrome.clockColor ?? fg;
   const clockDim = chrome.clockColor ?? fgDim;
-  const dockBackground = chrome.dockBackground ?? dockBg;
-  const dockColors = chrome.dockColors?.length ? chrome.dockColors : SCREEN_CHROME_DOCK_COLORS;
   const clockSizeFactor = chrome.clockSizeFactor ?? spec.clockSizeFactor;
   const clockYFactor = chrome.clockYFactor ?? spec.clockYFactor;
+  const clockWeight = lockClockWeight(chrome);
+  const clockFamily = lockClockFontFamily(chrome.clockFont);
+  const clockLayout = lockClockLayout(chrome);
+  const androidLock = chrome.style === "lock" && os === "android" && clockLayout === "large";
+  const widgets = lockWidgetList(chrome);
+  const showWidgets = showsLockWidgets(chrome, os);
+  const showLockIcon = chrome.style === "lock" && os !== "desktop" && chrome.showLockIcon === true;
+  const notifBg = lockSurfaceBg(chrome);
   const font = `${SCREEN_CHROME_FONT}`;
   const baseline = "hanging" as const;
 
   ctx.save();
   ctx.translate(x, y);
+  // Wallpaper dim behind the lock chrome (modern-OS legibility scrim).
+  const dim = chrome.style === "lock" && os !== "desktop" ? lockDimAlpha(chrome) : 0;
+  if (dim > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.round(dim * 100) / 100})`;
+    ctx.fillRect(0, 0, w, h);
+  }
 
   // Top scrim so clock/status bar stay legible over any media.
   if (showsTopContent(chrome)) {
@@ -804,12 +1576,167 @@ export function drawScreenChrome(
     ctx.fillRect(0, 0, w, h * 0.3);
   }
 
-  if (chrome.style === "lock" && os === "ios" && chrome.showLockShortcuts && spec.lockShortcuts) {
-    // Flashlight / camera shortcuts near the bottom edges, like iOS.
-    const d = w * 0.13;
-    const cy = h - d / 2 - h * 0.055;
+  let clockSize = 0;
+  let clockY = 0;
+  let dateY = 0;
+  let dateSize = 0;
+  let compactSize = 0;
+  let compactY = 0;
+  if (chrome.style === "lock") {
+    clockSize = h * clockSizeFactor * (androidLock ? 1.4 : 1);
+    clockY = h * clockYFactor;
+    dateSize = h * 0.028;
+    dateY =
+      androidLock && chrome.showClock
+        ? clockY + clockSize + dateSize * 0.6
+        : chrome.showClock
+          ? clockY - Math.max(dateSize, clockSize * 0.22) * 1.6
+          : clockY;
+    if (clockLayout === "compact") {
+      const statusH = h * (spec.statusBarTimeY + spec.statusBarFontSize * 1.2);
+      compactSize = h * 0.024;
+      compactY = statusH + h * 0.012 + (showLockIcon ? h * 0.03 : 0);
+    }
+  }
+
+  if (chrome.style === "lock" && os !== "desktop" && (chrome.showClock || chrome.showDate)) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = baseline;
+    if (clockLayout === "compact") {
+      const bits: string[] = [];
+      if (chrome.showDate) bits.push(chrome.date);
+      if (chrome.showClock) bits.push(chrome.time);
+      if (bits.length > 0) {
+        ctx.fillStyle = clockColor;
+        ctx.font = `${chrome.clockWeight ?? 600} ${compactSize}px ${clockFamily}`;
+        ctx.fillText(bits.join("   "), w / 2, compactY);
+      }
+    } else {
+      if (chrome.showDate) {
+        const glance = LOCK_WIDGET_CONTENT.weather;
+        const dateText =
+          androidLock && chrome.showGlanceWeather === true
+            ? `${chrome.date} · ${glance.emoji} ${glance.label}`
+            : chrome.date;
+        ctx.fillStyle = clockDim;
+        ctx.font = `600 ${dateSize}px ${clockFamily}`;
+        ctx.fillText(dateText, w / 2, dateY);
+      }
+      if (chrome.showClock) {
+        ctx.fillStyle = clockColor;
+        ctx.font = `${clockWeight} ${clockSize}px ${clockFamily}`;
+        ctx.fillText(chrome.time, w / 2, clockY);
+      }
+    }
+  }
+
+  // Bottom edge of the clock block; widgets/notifications/Now Playing stack below it.
+  let clockBottom = 0;
+  if (chrome.style === "lock" && os !== "desktop") {
+    clockBottom =
+      clockLayout === "compact"
+        ? chrome.showClock || chrome.showDate
+          ? compactY + compactSize
+          : 0
+        : androidLock
+          ? chrome.showDate
+            ? dateY + dateSize * 1.2
+            : chrome.showClock
+              ? clockY + clockSize
+              : 0
+          : chrome.showClock
+            ? clockY + clockSize
+            : chrome.showDate
+              ? dateY + dateSize * 1.2
+              : 0;
+  }
+
+  // Lock-screen widgets row under the clock: compact inline tiles on iOS,
+  // At a Glance pills on Android (mirrors the SVG branch).
+  let widgetsBottom = 0;
+  if (showWidgets) {
+    const widgetsTop = clockBottom ? clockBottom + h * 0.015 : h * 0.3;
+    const count = widgets.length;
+    const compactTiles = os === "ios";
+    const gapW = w * 0.02;
+    const pillW = Math.min(w * (compactTiles ? 0.22 : 0.28), (w * 0.9 - gapW * (count - 1)) / count);
+    const pillH = h * (compactTiles ? 0.03 : 0.04);
+    const totalW = pillW * count + gapW * (count - 1);
+    let px = (w - totalW) / 2;
+    const labelSize = h * (compactTiles ? 0.0145 : 0.017);
+    const pillRx = pillH * (compactTiles ? 0.4 : 0.32);
+    ctx.textAlign = "center";
+    ctx.textBaseline = baseline;
+    for (const widget of widgets) {
+      const content = LOCK_WIDGET_CONTENT[widget.type] ?? LOCK_WIDGET_CONTENT.weather;
+      roundRect(ctx, px, widgetsTop, pillW, pillH, pillRx);
+      ctx.fillStyle = notifBg;
+      ctx.fill();
+      ctx.fillStyle = fg;
+      ctx.font = `600 ${labelSize}px ${font}`;
+      ctx.fillText(`${content.emoji} ${content.label}`, px + pillW / 2, widgetsTop + pillH * 0.24);
+      px += pillW + gapW;
+    }
+    widgetsBottom = widgetsTop + pillH;
+  }
+  ctx.restore();
+}
+/** Paints the over-subject lock layer (shortcuts, docks, status bar, lock
+ *  icon, notifications, player, hint, indicator) into (x, y, w, h). Mirrors
+ *  `screenOverlayElements`. */
+export function drawScreenOverlay(
+  ctx: CanvasRenderingContext2D,
+  chrome: ScreenChrome,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  frame?: MockupFrame
+): void {
+  const { fg, fgDim, topFrom, dockBg, indicator, circleBg, circleRing } = chromePalette(chrome);
+  const spec = getChromeSpec(frame);
+  const os = chrome.os ?? "ios";
+  const dockBackground = chrome.dockBackground ?? dockBg;
+  const dockColors = chrome.dockColors?.length ? chrome.dockColors : SCREEN_CHROME_DOCK_COLORS;
+  const notifStyle = lockNotificationStyle(chrome);
+  const showNowPlaying = showsNowPlaying(chrome, os);
+  const showLockIcon = chrome.style === "lock" && os !== "desktop" && chrome.showLockIcon === true;
+  const showHint = chrome.style === "lock" && os !== "desktop" && chrome.showLockHint === true;
+  const hole = chrome.theme === "dark" ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.85)";
+  const notifBg = lockSurfaceBg(chrome);
+  const bottomAnchored = chrome.style === "lock" && os === "ios";
+  const shotD = w * 0.13;
+  const shotCy = h - shotD / 2 - h * 0.055;
+  const shotTop = shotCy - shotD / 2;
+  const shortcutsOn = lockShortcutsVisible(chrome, os, spec);
+  const { clockBottom, widgetsBottom } = lockClockAnchor(chrome, w, h, spec, os);
+  const font = `${SCREEN_CHROME_FONT}`;
+  const baseline = "hanging" as const;
+
+  ctx.save();
+  ctx.translate(x, y);
+  // Bottom legibility scrim for the bottom-anchored iOS lock block.
+  const showsBottomContent = bottomAnchored && (chrome.showNotifications === true || showNowPlaying);
+  if (showsBottomContent) {
+    const gradB = ctx.createLinearGradient(0, h * 0.6, 0, h);
+    gradB.addColorStop(0, "rgba(0,0,0,0)");
+    gradB.addColorStop(1, topFrom);
+    ctx.fillStyle = gradB;
+    ctx.fillRect(0, h * 0.6, w, h * 0.4);
+  }
+
+  if (shortcutsOn) {
+    // Corner shortcuts near the bottom edges (customizable on modern OS).
+    const d = shotD;
+    const cy = shotCy;
     const g = d * 0.44;
-    for (const dir of [-1, 1]) {
+    const sides: Array<{ dir: number; kind: LockShortcutKind }> = [
+      { dir: -1, kind: lockShortcutKind("left", chrome) },
+      { dir: 1, kind: lockShortcutKind("right", chrome) }
+    ];
+    const walletDetail = chrome.theme === "dark" ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.8)";
+    for (const { dir, kind } of sides) {
+      if (kind === "none") continue;
       const cx = w / 2 + dir * w * 0.346;
       ctx.beginPath();
       ctx.arc(cx, cy, d / 2, 0, Math.PI * 2);
@@ -818,10 +1745,14 @@ export function drawScreenChrome(
       ctx.lineWidth = h * 0.0012;
       ctx.strokeStyle = circleRing;
       ctx.stroke();
-      if (dir < 0) {
+      if (kind === "flashlight") {
         drawFlashlightGlyph(ctx, cx, cy, g, fg);
-      } else {
+      } else if (kind === "camera") {
         drawCameraGlyph(ctx, cx, cy, g, fg);
+      } else if (kind === "wallet") {
+        drawWalletGlyph(ctx, cx, cy, g, fg, walletDetail);
+      } else {
+        drawDndGlyph(ctx, cx, cy, g, fg, circleBg);
       }
     }
   }
@@ -968,8 +1899,18 @@ export function drawScreenChrome(
     ctx.textBaseline = baseline;
     ctx.fillStyle = fg;
     ctx.font = `600 ${timeSize}px ${font}`;
-    ctx.fillText(chrome.time, textX, textTop);
+    // Dynamic Island lock screens omit the status clock (mirrors SVG).
+    if (!(chrome.style === "lock" && os === "ios" && frameHasDynamicIsland(frame))) {
+      // Clip long custom strings to the left strip (mirrors the SVG clipPath).
+      ctx.save();
+      roundRect(ctx, 0, 0, w * 0.4, h * 0.1, 2);
+      ctx.clip();
+      ctx.fillText(chrome.time, textX, textTop);
+      ctx.restore();
+    }
 
+    const batteryLevel = lockBatteryLevel(chrome);
+    const batteryFg = chrome.batteryCharging === true ? "#34c759" : batteryLevel <= 20 ? "#ff453a" : fg;
     const bw = w * 0.062;
     const bh = h * 0.015;
     const bx = w * (1 - spec.statusBarRightInset) - bw;
@@ -977,12 +1918,39 @@ export function drawScreenChrome(
     const cy = rowCenter;
 
     roundRect(ctx, bx, by, bw, bh, bh / 2.5);
-    ctx.strokeStyle = fg;
+    ctx.strokeStyle = batteryFg;
     ctx.lineWidth = 1.3 * px;
     ctx.stroke();
-    ctx.fillStyle = fg;
-    ctx.fillRect(bx + 2 * px, by + 2 * px, (bw - 4 * px) * 0.55, bh - 4 * px);
+    ctx.fillStyle = batteryFg;
+    ctx.fillRect(bx + 2 * px, by + 2 * px, (bw - 4 * px) * (batteryLevel / 100), bh - 4 * px);
     ctx.fillRect(bx + bw + 1.5 * px, cy - h * 0.0036, h * 0.002, h * 0.0072);
+    if (chrome.showBatteryPercentage === true) {
+      const pctSize = bh * 0.66;
+      const pctX = chrome.batteryCharging === true ? bx + bw * 0.64 : bx + bw / 2;
+      ctx.save();
+      ctx.globalCompositeOperation = "difference";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `700 ${pctSize}px ${font}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = baseline;
+      ctx.fillText(String(batteryLevel), pctX, by + (bh - pctSize * 0.72) / 2);
+      ctx.restore();
+    }
+    if (chrome.batteryCharging === true) {
+      // Canvas twin of the charging bolt above.
+      const bs = bh;
+      const bcx = bx + bw * 0.28;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(bcx + bs * 0.12, cy - bs * 0.36);
+      ctx.lineTo(bcx - bs * 0.16, cy + bs * 0.03);
+      ctx.lineTo(bcx - bs * 0.02, cy + bs * 0.03);
+      ctx.lineTo(bcx - bs * 0.12, cy + bs * 0.36);
+      ctx.lineTo(bcx + bs * 0.16, cy - bs * 0.05);
+      ctx.lineTo(bcx + bs * 0.02, cy - bs * 0.05);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // Wi-Fi fan: three ~90° arcs opening upward from a vertex dot,
     // bottom-aligned with the battery like the real status bar row.
@@ -994,15 +1962,13 @@ export function drawScreenChrome(
     ctx.lineWidth = sw;
     ctx.lineCap = "round";
     if (os === "android") {
-      // Android (Material-style) Wi-Fi: dotted arcs (the classic wave markup)
-      // with a smaller vertex dot.
-      ctx.setLineDash([Math.max(0.6, sw * 0.5), Math.max(0.6, sw * 0.6)]);
+      // Android (Material-style) Wi-Fi: solid arcs with a smaller vertex dot
+      // (mirrors the SVG branch).
       for (const r of radii) {
         ctx.beginPath();
         ctx.arc(wx, wy, r, (-3 * Math.PI) / 4, -Math.PI / 4);
         ctx.stroke();
       }
-      ctx.setLineDash([]);
       ctx.beginPath();
       ctx.arc(wx, wy - sw * 0.1, sw * 0.6, 0, Math.PI * 2);
       ctx.fillStyle = fg;
@@ -1037,7 +2003,7 @@ export function drawScreenChrome(
       ctx.fill();
     } else {
       // iOS 4-bar signal, tallest bar kept below the battery height.
-      const barScale = [0.18, 0.28, 0.38, 0.48];
+      const barScale = [0.22, 0.28, 0.38, 0.48];
       barScale.forEach((scale, i) => {
         const bhBar = glyphH * scale;
         ctx.fillRect(sx + i * barGap, glyphBottom - bhBar, barW, bhBar);
@@ -1045,65 +2011,224 @@ export function drawScreenChrome(
     }
   }
 
-  let clockSize = 0;
-  let clockY = 0;
-  let dateY = 0;
-  let dateSize = 0;
-  if (chrome.style === "lock") {
-    clockSize = h * clockSizeFactor;
-    clockY = h * clockYFactor;
-    dateSize = h * 0.028;
-    // iOS shows the date line above the large clock.
-    dateY = chrome.showClock ? clockY - Math.max(dateSize, clockSize * 0.22) * 1.6 : clockY;
-  }
-
-  if (chrome.style === "lock" && os !== "desktop" && (chrome.showClock || chrome.showDate)) {
-    ctx.textAlign = "center";
-    ctx.textBaseline = baseline;
-    if (chrome.showDate) {
-      ctx.fillStyle = clockDim;
-      ctx.font = `600 ${dateSize}px ${font}`;
-      ctx.fillText(chrome.date, w / 2, dateY);
-    }
-    if (chrome.showClock) {
-      ctx.fillStyle = clockColor;
-      ctx.font = `200 ${clockSize}px ${font}`;
-      ctx.fillText(chrome.time, w / 2, clockY);
+  // Lock-state mark: padlock at the top on iOS, fingerprint sensor hint in
+  // the bottom row on Android (mirrors the SVG branch).
+  if (showLockIcon) {
+    if (os === "android") {
+      drawFingerprint(ctx, w / 2, shotCy, w * 0.055, fg);
+    } else {
+      const statusH = h * (spec.statusBarTimeY + spec.statusBarFontSize * 1.2);
+      drawPadlock(ctx, w / 2, statusH + h * 0.008, h * 0.022, fg, hole);
     }
   }
 
+
+
+  // Notification block edges (mirrors the SVG branch): bottom-anchored on
+  // iOS with the player above, top-anchored flow otherwise.
+  let notifBottom = 0;
+  let notifTop = 0;
   if (chrome.style === "lock" && os !== "desktop" && chrome.showNotifications === true) {
-    // Lock-screen notification cards stack under the clock.
-    const cardW = w * 0.86;
-    const cardH = h * 0.082;
-    const cardX = (w - cardW) / 2;
-    const cardR = h * 0.015;
-    const gap = h * 0.018;
-    const clockBottom = chrome.showClock ? clockY + clockSize : chrome.showDate ? dateY + dateSize * 1.2 : 0;
-    const cardTop = clockBottom ? clockBottom + h * 0.02 : h * 0.32;
-    ctx.textBaseline = baseline;
-    notificationApps(chrome).forEach((app, i) => {
-      const cyTop = cardTop + i * (cardH + gap);
-      roundRect(ctx, cardX, cyTop, cardW, cardH, cardR);
+    const apps = notificationApps(chrome);
+    let stackBottom = 0;
+    if (bottomAnchored) {
+      const lowEdge = shortcutsOn
+        ? shotTop
+        : spec.homeIndicator
+          ? h - h * spec.homeIndicator.height - h * spec.homeIndicator.bottomOffset
+          : h;
+      stackBottom = lowEdge - h * 0.02;
+    }
+    if (notifStyle === "icons") {
+      // Compact view: a row of app dots (bottom-anchored on iOS).
+      const r = h * 0.016;
+      const gapI = w * 0.03;
+      const totalW = apps.length * r * 2 + (apps.length - 1) * gapI;
+      let ix = (w - totalW) / 2 + r;
+      let cyI: number;
+      if (bottomAnchored) {
+        cyI = stackBottom - r;
+      } else {
+        const anchor = widgetsBottom || clockBottom;
+        const cardTop = anchor ? anchor + h * 0.02 : h * 0.32;
+        cyI = cardTop + r + h * 0.008;
+      }
+      for (const app of apps) {
+        ctx.beginPath();
+        ctx.arc(ix, cyI, r, 0, Math.PI * 2);
+        ctx.fillStyle = app.color;
+        ctx.fill();
+        ix += r * 2 + gapI;
+      }
+      notifTop = cyI - r;
+      notifBottom = bottomAnchored ? stackBottom : cyI + r;
+    } else if (notifStyle === "count") {
+      // iOS Display As → Count capsule (mirrors the SVG branch).
+      const pillH = h * 0.045;
+      const pillW = w * 0.4;
+      const pillX = (w - pillW) / 2;
+      let pillTop: number;
+      if (bottomAnchored) {
+        pillTop = stackBottom - pillH;
+      } else {
+        const anchor = widgetsBottom || clockBottom;
+        pillTop = anchor ? anchor + h * 0.02 : h * 0.32;
+      }
+      const label = `${apps.length} Notification${apps.length === 1 ? "" : "s"}`;
+      const labelSize = h * 0.018;
+      roundRect(ctx, pillX, pillTop, pillW, pillH, pillH / 2);
       ctx.fillStyle = notifBg;
       ctx.fill();
-      const icon = cardH * 0.6;
-      const ix = cardX + cardH * 0.18;
-      const iy = cyTop + (cardH - icon) / 2;
-      traceSuperellipse(ctx, ix, iy, icon, icon);
-      ctx.fillStyle = app.color;
-      ctx.fill();
-      const titleX = ix + icon + cardH * 0.18;
-      const titleSize = cardH * 0.24;
-      const subSize = cardH * 0.2;
-      ctx.textAlign = "left";
+      ctx.textAlign = "center";
+      ctx.textBaseline = baseline;
       ctx.fillStyle = fg;
-      ctx.font = `600 ${titleSize}px ${font}`;
-      ctx.fillText(app.name, titleX, cyTop + cardH * 0.34);
-      ctx.fillStyle = fgDim;
-      ctx.font = `400 ${subSize}px ${font}`;
-      ctx.fillText(app.subtitle, titleX, cyTop + cardH * 0.72);
-    });
+      ctx.font = `600 ${labelSize}px ${font}`;
+      ctx.fillText(label, w / 2, pillTop + (pillH - labelSize * 0.72) / 2);
+      notifTop = pillTop;
+      notifBottom = bottomAnchored ? stackBottom : pillTop + pillH;
+    } else if (notifStyle === "stack" && bottomAnchored) {
+      // Real iOS stack: front full card on top, header bars peeking below.
+      const cardW = w * 0.9;
+      const cardH = h * 0.09;
+      const cardX = (w - cardW) / 2;
+      const cardR = h * 0.015;
+      if (apps.length === 1) {
+        const top = stackBottom - cardH;
+        drawNotificationCard(ctx, apps[0]!, cardX, top, cardW, cardH, cardR, notifBg, fg, fgDim, font, baseline);
+        notifTop = top;
+        notifBottom = stackBottom;
+      } else {
+        const barH = cardH * 0.55;
+        const overlap = cardH * 0.2;
+        const pitch = cardH * 0.32;
+        const totalH = cardH - overlap + (apps.length - 2) * pitch + barH;
+        const frontTop = stackBottom - totalH;
+        for (let k = apps.length - 1; k >= 1; k--) {
+          const barTop = frontTop + cardH - overlap + (k - 1) * pitch;
+          drawNotificationBar(ctx, apps[k]!, cardX, barTop, cardW, barH, cardR, lockStackCardBg(chrome, k), fg, font, baseline);
+        }
+        drawNotificationCard(ctx, apps[0]!, cardX, frontTop, cardW, cardH, cardR, notifBg, fg, fgDim, font, baseline);
+        notifTop = frontTop;
+        notifBottom = stackBottom;
+      }
+    } else if (notifStyle === "stack") {
+      // Android/top-flow stack: overlapped deck fanning upward.
+      const anchor = widgetsBottom || clockBottom;
+      const cardTop = anchor ? anchor + h * 0.02 : h * 0.32;
+      const cardW = w * 0.9;
+      const cardH = h * 0.09;
+      const cardX = (w - cardW) / 2;
+      const cardR = h * 0.015;
+      const step = cardH * 0.3;
+      const frontTop = cardTop + (apps.length - 1) * step;
+      for (let k = apps.length - 1; k >= 0; k--) {
+        const bg = k === 0 ? notifBg : lockStackCardBg(chrome, k);
+        drawNotificationCard(ctx, apps[k]!, cardX, frontTop - k * step, cardW, cardH, cardR, bg, fg, fgDim, font, baseline, k !== 0);
+      }
+      notifTop = cardTop;
+      notifBottom = frontTop + cardH;
+    } else {
+      // Full notification cards: a bottom-anchored list on iOS, stacked
+      // under the clock otherwise.
+      const cardW = w * 0.9;
+      const cardH = h * 0.09;
+      const cardX = (w - cardW) / 2;
+      const cardR = h * 0.015;
+      const gap = h * 0.018;
+      let top: number;
+      if (bottomAnchored) {
+        top = stackBottom - (apps.length * (cardH + gap) - gap);
+      } else {
+        const anchor = widgetsBottom || clockBottom;
+        top = anchor ? anchor + h * 0.02 : h * 0.32;
+      }
+      apps.forEach((app, i) => {
+        drawNotificationCard(ctx, app, cardX, top + i * (cardH + gap), cardW, cardH, cardR, notifBg, fg, fgDim, font, baseline);
+      });
+      notifTop = top;
+      notifBottom = bottomAnchored ? stackBottom : top + apps.length * (cardH + gap) - gap;
+    }
+  }
+
+  // Now Playing card: above the notifications on iOS (like the real player),
+  // below them on Android.
+  if (showNowPlaying) {
+    const npH = h * 0.125;
+    const npW = w * 0.9;
+    const npX = (w - npW) / 2;
+    const npR = h * 0.016;
+    let npTop: number;
+    if (bottomAnchored && notifBottom) {
+      // Never overlap the clock/widgets above (mirrors the SVG branch).
+      npTop = Math.max(notifTop - h * 0.015 - npH, (widgetsBottom || clockBottom) + h * 0.015);
+    } else {
+      const anchor = notifBottom || widgetsBottom || clockBottom;
+      npTop = anchor ? anchor + h * 0.015 : h * 0.32;
+    }
+    const np = lockNowPlaying(chrome);
+    roundRect(ctx, npX, npTop, npW, npH, npR);
+    ctx.fillStyle = notifBg;
+    ctx.fill();
+    // Clip the card contents to the card bounds (mirrors the SVG clipPath).
+    ctx.save();
+    roundRect(ctx, npX, npTop, npW, npH, npR);
+    ctx.clip();
+    const artS = npH * 0.46;
+    const artX = npX + npH * 0.15;
+    const artY = npTop + (npH - artS) / 2;
+    roundRect(ctx, artX, artY, artS, artS, artS * 0.24);
+    ctx.fillStyle = np.artColor;
+    ctx.fill();
+    ctx.textAlign = "center";
+    ctx.textBaseline = baseline;
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `600 ${artS * 0.52}px ${font}`;
+    ctx.fillText("♪", artX + artS / 2, artY + artS * 0.24);
+    const titleX = artX + artS + npH * 0.13;
+    ctx.textAlign = "left";
+    ctx.fillStyle = fg;
+    ctx.font = `600 ${npH * 0.14}px ${font}`;
+    ctx.fillText(np.title, titleX, npTop + npH * 0.09);
+    ctx.fillStyle = fgDim;
+    ctx.font = `400 ${npH * 0.11}px ${font}`;
+    ctx.fillText(np.artist, titleX, npTop + npH * 0.27);
+    ctx.restore();
+    const trackX = titleX;
+    const trackW = npX + npW - titleX - npH * 0.15;
+    const trackY = npTop + npH * 0.47;
+    const trackH = Math.max(2, h * 0.0045);
+    ctx.globalAlpha = 0.25;
+    ctx.fillStyle = fg;
+    ctx.fillRect(trackX, trackY, trackW, trackH);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = fg;
+    ctx.fillRect(trackX, trackY, trackW * 0.38, trackH);
+    const timeSize = npH * 0.085;
+    const timeY = npTop + npH * 0.545;
+    ctx.fillStyle = fgDim;
+    ctx.font = `500 ${timeSize}px ${font}`;
+    ctx.textAlign = "left";
+    ctx.fillText("1:12", trackX, timeY);
+    ctx.textAlign = "right";
+    ctx.fillText("-2:47", trackX + trackW, timeY);
+    drawMediaControls(ctx, titleX + trackW / 2, npTop + npH * 0.8, npH * 0.105, fg);
+  }
+
+  // Bottom "swipe to open" hint above the home indicator.
+  if (showHint) {
+    const hintSize = h * 0.016;
+    let hintY: number;
+    if (os === "ios" && spec.homeIndicator) {
+      // A full line of clearance so the hint never touches the pill.
+      hintY = h - h * spec.homeIndicator.height - h * spec.homeIndicator.bottomOffset - h * 0.034;
+    } else {
+      hintY = h - h * 0.04;
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = baseline;
+    ctx.fillStyle = fgDim;
+    ctx.font = `500 ${hintSize}px ${font}`;
+    ctx.fillText(lockHintLabel(chrome, os), w / 2, hintY);
   }
 
   if (chrome.showHomeIndicator && os === "ios" && spec.homeIndicator) {
@@ -1115,21 +2240,36 @@ export function drawScreenChrome(
     ctx.fill();
   }
 
+
   ctx.restore();
 }
+/** Paints the full chrome (clock layer + overlay layer). Preserved for
+ *  raster exports that don't sandwich a depth subject. */
+export function drawScreenChrome(
+  ctx: CanvasRenderingContext2D,
+  chrome: ScreenChrome,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  frame?: MockupFrame
+): void {
+  drawScreenClock(ctx, chrome, x, y, w, h, frame);
+  drawScreenOverlay(ctx, chrome, x, y, w, h, frame);
+}
 
-/** Flashlight glyph inside the lock-screen shortcut circle, centered at (cx, cy). */
+
+/** Canvas twin of flashlightGlyphSvg: broad head over a stubby handle. */
 function drawFlashlightGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, g: number, fg: string): void {
-  const hw = g * 0.31;
   ctx.fillStyle = fg;
   ctx.beginPath();
-  ctx.moveTo(cx - hw, cy - g * 0.62);
-  ctx.lineTo(cx + hw, cy - g * 0.62);
-  ctx.lineTo(cx + g * 0.2, cy - g * 0.28);
-  ctx.lineTo(cx - g * 0.2, cy - g * 0.28);
+  ctx.moveTo(cx - g * 0.42, cy - g * 0.62);
+  ctx.lineTo(cx + g * 0.42, cy - g * 0.62);
+  ctx.lineTo(cx + g * 0.2, cy - g * 0.2);
+  ctx.lineTo(cx - g * 0.2, cy - g * 0.2);
   ctx.closePath();
   ctx.fill();
-  roundRect(ctx, cx - g * 0.11, cy - g * 0.28, g * 0.22, g * 0.78, g * 0.07);
+  roundRect(ctx, cx - g * 0.15, cy - g * 0.2, g * 0.3, g * 0.62, g * 0.1);
   ctx.fill();
 }
 
@@ -1145,6 +2285,207 @@ function drawCameraGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
   ctx.strokeStyle = fg;
   ctx.lineWidth = g * 0.09;
   ctx.stroke();
+}
+
+/** Canvas twin of notificationBarSvg: slim header bar with icon + name. */
+function drawNotificationBar(
+  ctx: CanvasRenderingContext2D,
+  app: { name: string; subtitle: string; color: string },
+  barX: number,
+  barY: number,
+  barW: number,
+  barH: number,
+  barR: number,
+  bg: string,
+  fg: string,
+  font: string,
+  baseline: CanvasTextBaseline
+): void {
+  roundRect(ctx, barX, barY, barW, barH, barR);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.save();
+  roundRect(ctx, barX, barY, barW, barH, barR);
+  ctx.clip();
+  const pad = barH * 0.08;
+  const ch = barH * 0.5;
+  const top = barY + barH - pad - ch;
+  const icon = ch;
+  const ix = barX + barH * 0.3;
+  traceSuperellipse(ctx, ix, top, icon, icon);
+  ctx.fillStyle = app.color;
+  ctx.fill();
+  const titleSize = ch * 0.62;
+  ctx.textAlign = "left";
+  ctx.textBaseline = baseline;
+  ctx.fillStyle = fg;
+  ctx.font = `600 ${titleSize}px ${font}`;
+  ctx.fillText(app.name, ix + icon + barH * 0.24, top + (ch - titleSize * 0.72) / 2);
+  ctx.restore();
+}
+
+/** Canvas twin of mediaControlsSvg: prev / play / next vector glyphs. */
+function drawMediaControls(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, fg: string): void {
+  const gap = s * 1.7;
+  const h = s * 0.42;
+  ctx.fillStyle = fg;
+  // Prev: bar + left-pointing triangle.
+  roundRect(ctx, cx - gap - s * 0.55, cy - h, s * 0.16, s * 0.84, s * 0.05);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx - gap + s * 0.42, cy - h);
+  ctx.lineTo(cx - gap + s * 0.42, cy + h);
+  ctx.lineTo(cx - gap - s * 0.28, cy);
+  ctx.closePath();
+  ctx.fill();
+  // Play triangle.
+  ctx.beginPath();
+  ctx.moveTo(cx - s * 0.32, cy - h);
+  ctx.lineTo(cx - s * 0.32, cy + h);
+  ctx.lineTo(cx + s * 0.38, cy);
+  ctx.closePath();
+  ctx.fill();
+  // Next: right-pointing triangle + bar.
+  ctx.beginPath();
+  ctx.moveTo(cx + gap - s * 0.42, cy - h);
+  ctx.lineTo(cx + gap - s * 0.42, cy + h);
+  ctx.lineTo(cx + gap + s * 0.28, cy);
+  ctx.closePath();
+  ctx.fill();
+  roundRect(ctx, cx + gap + s * 0.39, cy - h, s * 0.16, s * 0.84, s * 0.05);
+  ctx.fill();
+}
+
+/** Canvas twin of walletGlyphSvg: a card body with pocket slit + clasp. */
+function drawWalletGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, g: number, fg: string, detail: string): void {
+  const x = cx - g * 0.44;
+  const y = cy - g * 0.3;
+  const w = g * 0.88;
+  const h = g * 0.6;
+  ctx.fillStyle = fg;
+  roundRect(ctx, x, y, w, h, g * 0.12);
+  ctx.fill();
+  ctx.fillStyle = detail;
+  ctx.fillRect(x, cy - g * 0.04, w, g * 0.08);
+  ctx.beginPath();
+  ctx.arc(cx + g * 0.26, cy + g * 0.14, g * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Canvas twin of dndGlyphSvg: a solid disc with an offset punch-out. */
+function drawDndGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, g: number, fg: string, bg: string): void {
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.arc(cx, cy, g * 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.arc(cx + g * 0.13, cy - g * 0.08, g * 0.25, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Canvas twin of padlockSvg: shackle arc + body + keyhole. */
+function drawPadlock(ctx: CanvasRenderingContext2D, cx: number, top: number, s: number, fg: string, hole: string): void {
+  const bodyW = s;
+  const bodyH = s * 0.78;
+  const bodyX = cx - bodyW / 2;
+  const bodyY = top + s * 0.44;
+  const r = s * 0.28;
+  ctx.strokeStyle = fg;
+  ctx.lineWidth = s * 0.15;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(cx, bodyY - s * 0.08, r, Math.PI, 0);
+  ctx.stroke();
+  ctx.fillStyle = fg;
+  roundRect(ctx, bodyX, bodyY, bodyW, bodyH, s * 0.16);
+  ctx.fill();
+  ctx.fillStyle = hole;
+  ctx.beginPath();
+  ctx.arc(cx, bodyY + bodyH * 0.42, s * 0.09, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Canvas twin of notificationCardSvg: one notification card (or its
+ *  header-only mini form peeking from behind the stack front). */
+function drawNotificationCard(
+  ctx: CanvasRenderingContext2D,
+  app: { name: string; subtitle: string; color: string },
+  cardX: number,
+  cardY: number,
+  cardW: number,
+  cardH: number,
+  cardR: number,
+  bg: string,
+  fg: string,
+  fgDim: string,
+  font: string,
+  baseline: CanvasTextBaseline,
+  compact = false
+): void {
+  roundRect(ctx, cardX, cardY, cardW, cardH, cardR);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  // Clip texts to the card bounds (mirrors the SVG clipPath twin).
+  ctx.save();
+  roundRect(ctx, cardX, cardY, cardW, cardH, cardR);
+  ctx.clip();
+  if (compact) {
+    const icon = cardH * 0.26;
+    const ix = cardX + cardH * 0.18;
+    const iy = cardY + cardH * 0.08;
+    traceSuperellipse(ctx, ix, iy, icon, icon);
+    ctx.fillStyle = app.color;
+    ctx.fill();
+    ctx.textAlign = "left";
+    ctx.textBaseline = baseline;
+    ctx.fillStyle = fg;
+    ctx.font = `600 ${cardH * 0.2}px ${font}`;
+    ctx.fillText(app.name, ix + icon + cardH * 0.14, cardY + cardH * 0.12);
+    ctx.restore();
+    return;
+  }
+  const icon = cardH * 0.6;
+  const ix = cardX + cardH * 0.18;
+  const iy = cardY + (cardH - icon) / 2;
+  traceSuperellipse(ctx, ix, iy, icon, icon);
+  ctx.fillStyle = app.color;
+  ctx.fill();
+  const titleX = ix + icon + cardH * 0.18;
+  ctx.textAlign = "left";
+  ctx.textBaseline = baseline;
+  ctx.fillStyle = fg;
+  ctx.font = `600 ${cardH * 0.24}px ${font}`;
+  ctx.fillText(app.name, titleX, cardY + cardH * 0.34);
+  ctx.fillStyle = fgDim;
+  ctx.font = `400 ${cardH * 0.2}px ${font}`;
+  ctx.fillText(app.subtitle, titleX, cardY + cardH * 0.72);
+  ctx.restore();
+}
+
+/** Canvas twin of fingerprintSvg: broken rings via line dashes + center dot. */
+function drawFingerprint(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, fg: string): void {
+  const sw = r * 0.14;
+  const ring = (frac: number, dash: number, rot: number): void => {
+    const c = 2 * Math.PI * r * frac;
+    const len = c * dash;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * frac, 0, Math.PI * 2);
+    ctx.strokeStyle = fg;
+    ctx.lineWidth = sw;
+    ctx.lineCap = "round";
+    ctx.setLineDash([len, c - len]);
+    ctx.lineDashOffset = -c * (rot / 360);
+    ctx.stroke();
+  };
+  ring(1, 0.72, -90);
+  ring(0.68, 0.58, 50);
+  ring(0.38, 0.45, 190);
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.12, 0, Math.PI * 2);
+  ctx.fillStyle = fg;
+  ctx.fill();
 }
 
 /** Multicolor Google "G" glyph on the canvas, mirroring `androidGoogleGlyphSvg`. */

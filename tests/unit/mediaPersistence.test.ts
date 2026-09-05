@@ -45,6 +45,18 @@ describe("media persistence codec", () => {
     expect(decoded?.projects[0]?.scene.layers[0]?.mediaUrl).toBe(big);
   });
 
+  it("offloads depth cutouts alongside layer media", async () => {
+    const { encodeProjectsState, decodeProjectsState } = await import("@/lib/state/mediaPersistence");
+    const big = makeBigDataUrl("d");
+    const scene = makeScene("data:image/png;base64,iVBORw0KGgo=");
+    scene.layers = [{ ...scene.layers[0]!, depthCutoutUrl: big, depthEnabled: true }];
+    const json = await encodeProjectsState({ projects: [makeProject(scene)], activeProjectId: "p1" });
+    expect(json).not.toContain(big.slice(0, 100));
+    const decoded = await decodeProjectsState(json);
+    expect(decoded?.projects[0]?.scene.layers[0]?.depthCutoutUrl).toBe(big);
+    expect(decoded?.projects[0]?.scene.layers[0]?.depthEnabled).toBe(true);
+  });
+
   it("dedupes identical payloads across layers into a single blob", async () => {
     const { encodeProjectsState } = await import("@/lib/state/mediaPersistence");
     const big = makeBigDataUrl("b");

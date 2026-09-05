@@ -84,6 +84,18 @@ export function loadVideoFrame(url: string, time = 0): Promise<HTMLVideoElement>
   });
 }
 
+/** Loads a layer's cached depth-effect subject cutout for canvas exports
+ *  (null when the effect is off, uncached, or undecodable — callers skip the
+ *  subject gracefully). Shares the decoded-image cache with layer media. */
+export async function loadDepthCutout(layer: MediaLayer | undefined): Promise<CanvasImageSource | null> {
+  if (!layer || layer.depthEnabled !== true || !layer.depthCutoutUrl) return null;
+  try {
+    return await loadImage(layer.depthCutoutUrl);
+  } catch {
+    return null;
+  }
+}
+
 export async function drawFrameMediaFromLayer(
   ctx: CanvasRenderingContext2D,
   layer: MediaLayer | undefined,

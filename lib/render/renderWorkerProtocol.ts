@@ -50,6 +50,8 @@ export interface RenderWorkerResponse {
 export const ACTIVE_MEDIA_KEY = "active";
 /** Prefix for per-layer device-skin slots in multi-frame scenes. */
 export const OVERLAY_KEY_PREFIX = "overlay:";
+/** Prefix for depth-effect subject cutout slots, keyed by layer id. */
+export const DEPTH_KEY_PREFIX = "depth:";
 
 /** True for SVG payloads. `createImageBitmap` refuses to rasterize SVG blobs
  *  in Chromium/Firefox, so those slots must be pre-decoded on the main thread
@@ -129,6 +131,9 @@ export function buildRenderWorkerPayload(opts: BuildOptions): RenderWorkerPayloa
     // stack from these slots.
     for (const layer of scene.layers) {
       if (!layer.hidden && layer.mediaUrl) images.push({ key: layer.id, url: layer.mediaUrl });
+      if (!layer.hidden && layer.depthEnabled && layer.depthCutoutUrl) {
+        images.push({ key: `${DEPTH_KEY_PREFIX}${layer.id}`, url: layer.depthCutoutUrl });
+      }
     }
     const spec = getFrameSpec(scene.frame, scene.customFrame, scene.frameMaterial);
     if (spec.isOverlay && spec.asset) overlayUrl = spec.asset;
@@ -136,6 +141,9 @@ export function buildRenderWorkerPayload(opts: BuildOptions): RenderWorkerPayloa
     for (const inst of scene.frameInstances) {
       const layer = scene.layers.find((l) => l.id === inst.layerId);
       if (layer?.mediaUrl) images.push({ key: layer.id, url: layer.mediaUrl });
+      if (layer?.depthEnabled && layer.depthCutoutUrl) {
+        images.push({ key: `${DEPTH_KEY_PREFIX}${layer.id}`, url: layer.depthCutoutUrl });
+      }
       const spec = getFrameSpec(inst.frame, scene.customFrame, inst.material);
       if (spec.isOverlay && spec.asset && inst.id) {
         // Key skins by frame-INSTANCE id, not layer id: two instances can

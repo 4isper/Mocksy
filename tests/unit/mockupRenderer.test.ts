@@ -246,6 +246,15 @@ describe("buildSceneCss", () => {
   it("emits no screen chrome by default", () => {
     const css = buildSceneCss(base());
     expect(css.screenChrome).toBeNull();
+    expect(css.screenClock).toBeNull();
+  });
+
+  it("splits clock and overlay chrome for the depth sandwich", () => {
+    const css = buildSceneCss(base({ screen: { ...initialScene.screen, enabled: true, time: "10:10", date: "Someday" } }));
+    expect(css.screenClock).toContain("Someday");
+    expect(css.screenClock).toContain("10:10");
+    expect(css.screenChrome).toContain("10:10"); // status time stays above
+    expect(css.screenChrome).not.toContain("Someday"); // date stays below
   });
 
   it("emits the screen chrome SVG over the media area when enabled", () => {
@@ -280,8 +289,10 @@ describe("buildSceneCss", () => {
     const overrideCss = buildSceneCss({ ...scene, frame: "iphone15", screen: instanceScreen });
     expect(defaultCss.screenChrome).toContain("9:41");
     expect(defaultCss.screenChrome).not.toContain("12:07");
-    expect(overrideCss.screenChrome).toContain("12:07");
+    // Dynamic Island lock: no status clock in the overlay, big clock below.
+    expect(overrideCss.screenChrome).not.toContain("12:07");
     expect(overrideCss.screenChrome).not.toContain("9:41");
+    expect(overrideCss.screenClock).toContain("12:07");
   });
 
   it("honors a user-set os instead of forcing the frame's OS onto the chrome", () => {
