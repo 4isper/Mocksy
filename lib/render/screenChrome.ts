@@ -1,4 +1,4 @@
-import type { LockShortcutKind, LockWidgetKind, MockupFrame, ScreenChrome } from "@/lib/types/editor";
+import type { LockShortcutKind, LockWidgetKind, MockupFrame, NowPlayingTemplate, ScreenChrome } from "@/lib/types/editor";
 import { escapeMarkup } from "@/lib/export/markupUtils";
 import { frameOs } from "@/lib/render/frames";
 import { frameHasDynamicIsland, getChromeSpec, type ChromeSpec } from "@/lib/render/deviceChrome";
@@ -161,6 +161,41 @@ export function lockNowPlaying(chrome: ScreenChrome): { title: string; artist: s
         : DEFAULT_NOW_PLAYING_ARTIST,
     artColor: chrome.nowPlayingArtColor ?? DEFAULT_NOW_PLAYING_ART_COLOR
   };
+}
+
+/** Effective Now Playing template (classic media player when unset). */
+export function lockActivityTemplate(chrome: ScreenChrome): NowPlayingTemplate {
+  return chrome.nowPlayingTemplate === "sports" ||
+    chrome.nowPlayingTemplate === "delivery" ||
+    chrome.nowPlayingTemplate === "flight"
+    ? chrome.nowPlayingTemplate
+    : "music";
+}
+
+/** Artwork glyph per template (music keeps the legacy note). */
+export function lockActivityArt(template: NowPlayingTemplate): string {
+  switch (template) {
+    case "sports":
+      return "⚽";
+    case "delivery":
+      return "📦";
+    case "flight":
+      return "✈️";
+    default:
+      return "♪";
+  }
+}
+
+/** Progress fill 0..1 for the card's progress bar (legacy 0.38 when unset). */
+export function lockActivityProgress(chrome: ScreenChrome): number {
+  const p = chrome.nowPlayingProgress;
+  if (typeof p !== "number" || !Number.isFinite(p)) return 0.38;
+  return Math.min(1, Math.max(0, p));
+}
+
+/** Trailing details line for Live Activity templates (null when absent). */
+export function lockActivityMeta(chrome: ScreenChrome): string | null {
+  return chrome.nowPlayingMeta && chrome.nowPlayingMeta.length > 0 ? chrome.nowPlayingMeta : null;
 }
 
 /** Lock widgets to render (at most 3, in order). */
@@ -1360,6 +1395,10 @@ function screenChromeParts(
       npTop = anchor ? anchor + h * 0.015 : h * 0.32;
     }
     const np = lockNowPlaying(chrome);
+    const template = lockActivityTemplate(chrome);
+    const isMusic = template === "music";
+    const progress = lockActivityProgress(chrome);
+    const meta = lockActivityMeta(chrome);
     const npClip = cardClipId(uid, npX, npTop, npW, npH);
     over.push(`<clipPath id="${npClip}"><rect x="${n(npX)}" y="${n(npTop)}" width="${n(npW)}" height="${n(npH)}" rx="${n(npR)}"/></clipPath>`);
     over.push(`<rect x="${n(npX)}" y="${n(npTop)}" width="${n(npW)}" height="${n(npH)}" rx="${n(npR)}" fill="${notifBg}"/>`);
@@ -1369,29 +1408,48 @@ function screenChromeParts(
     over.push(`<rect x="${n(artX)}" y="${n(artY)}" width="${n(artS)}" height="${n(artS)}" rx="${n(artS * 0.24)}" fill="${escapeMarkup(np.artColor)}"/>`);
     const glyphSize = artS * 0.52;
     over.push(
-      `<text x="${n(artX + artS / 2)}" y="${n(artY + artS * 0.24)}" font-size="${n(glyphSize)}" font-weight="600" fill="#ffffff" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">♪</text>`
+      `<text x="${n(artX + artS / 2)}" y="${n(artY + artS * 0.24)}" font-size="${n(glyphSize)}" font-weight="600" fill="#ffffff" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(lockActivityArt(template))}</text>`
     );
     const titleX = artX + artS + npH * 0.13;
-    over.push(
-      `<g clip-path="url(#${npClip})">`,
-      `<text x="${n(titleX)}" y="${n(npTop + npH * 0.09)}" font-size="${n(npH * 0.14)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(np.title)}</text>`,
-      `<text x="${n(titleX)}" y="${n(npTop + npH * 0.27)}" font-size="${n(npH * 0.11)}" font-weight="400" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(np.artist)}</text>`
-    );
     const trackX = titleX;
     const trackW = npX + npW - titleX - npH * 0.15;
-    const trackY = npTop + npH * 0.47;
     const trackH = Math.max(2, h * 0.0045);
-    over.push(`<rect x="${n(trackX)}" y="${n(trackY)}" width="${n(trackW)}" height="${n(trackH)}" rx="${n(trackH / 2)}" fill="${fg}" opacity="0.25"/>`);
-    over.push(`<rect x="${n(trackX)}" y="${n(trackY)}" width="${n(trackW * 0.38)}" height="${n(trackH)}" rx="${n(trackH / 2)}" fill="${fg}"/>`);
-    const timeY = npTop + npH * 0.545;
-    const timeSize = npH * 0.085;
-    over.push(
-      `<text x="${n(trackX)}" y="${n(timeY)}" font-size="${n(timeSize)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">1:12</text>`,
-      `<text x="${n(trackX + trackW)}" y="${n(timeY)}" font-size="${n(timeSize)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="end" dominant-baseline="hanging">-2:47</text>`,
-      `</g>`
-    );
-    const cs = npH * 0.105;
-    over.push(mediaControlsSvg(titleX + trackW / 2, npTop + npH * 0.8, cs, fg));
+    over.push(`<g clip-path="url(#${npClip})">`);
+    if (isMusic) {
+      over.push(
+        `<text x="${n(titleX)}" y="${n(npTop + npH * 0.09)}" font-size="${n(npH * 0.14)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(np.title)}</text>`,
+        `<text x="${n(titleX)}" y="${n(npTop + npH * 0.27)}" font-size="${n(npH * 0.11)}" font-weight="400" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(np.artist)}</text>`
+      );
+      const trackY = npTop + npH * 0.47;
+      over.push(`<rect x="${n(trackX)}" y="${n(trackY)}" width="${n(trackW)}" height="${n(trackH)}" rx="${n(trackH / 2)}" fill="${fg}" opacity="0.25"/>`);
+      over.push(`<rect x="${n(trackX)}" y="${n(trackY)}" width="${n(trackW * progress)}" height="${n(trackH)}" rx="${n(trackH / 2)}" fill="${fg}"/>`);
+      const timeY = npTop + npH * 0.545;
+      const timeSize = npH * 0.085;
+      over.push(
+        `<text x="${n(trackX)}" y="${n(timeY)}" font-size="${n(timeSize)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">1:12</text>`,
+        `<text x="${n(trackX + trackW)}" y="${n(timeY)}" font-size="${n(timeSize)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="end" dominant-baseline="hanging">-2:47</text>`,
+        `</g>`
+      );
+      const cs = npH * 0.105;
+      over.push(mediaControlsSvg(titleX + trackW / 2, npTop + npH * 0.8, cs, fg));
+    } else {
+      // Live Activity: title + trailing details, artist, progress bar.
+      over.push(
+        `<text x="${n(titleX)}" y="${n(npTop + npH * 0.16)}" font-size="${n(npH * 0.15)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(np.title)}</text>`
+      );
+      if (meta) {
+        over.push(
+          `<text x="${n(trackX + trackW)}" y="${n(npTop + npH * 0.16)}" font-size="${n(npH * 0.13)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="end" dominant-baseline="hanging">${esc(meta)}</text>`
+        );
+      }
+      over.push(
+        `<text x="${n(titleX)}" y="${n(npTop + npH * 0.38)}" font-size="${n(npH * 0.12)}" font-weight="400" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc(np.artist)}</text>`
+      );
+      const trackY = npTop + npH * 0.66;
+      over.push(`<rect x="${n(trackX)}" y="${n(trackY)}" width="${n(trackW)}" height="${n(trackH)}" rx="${n(trackH / 2)}" fill="${fg}" opacity="0.25"/>`);
+      over.push(`<rect x="${n(trackX)}" y="${n(trackY)}" width="${n(trackW * progress)}" height="${n(trackH)}" rx="${n(trackH / 2)}" fill="${fg}"/>`);
+      over.push(`</g>`);
+    }
   }
 
   // Bottom "swipe to open" hint above the home indicator.
@@ -2173,6 +2231,10 @@ export function drawScreenOverlay(
     ctx.save();
     roundRect(ctx, npX, npTop, npW, npH, npR);
     ctx.clip();
+    const template = lockActivityTemplate(chrome);
+    const isMusic = template === "music";
+    const progress = lockActivityProgress(chrome);
+    const meta = lockActivityMeta(chrome);
     const artS = npH * 0.46;
     const artX = npX + npH * 0.15;
     const artY = npTop + (npH - artS) / 2;
@@ -2182,36 +2244,61 @@ export function drawScreenOverlay(
     ctx.textAlign = "center";
     ctx.textBaseline = baseline;
     ctx.fillStyle = "#ffffff";
-    ctx.font = `600 ${artS * 0.52}px ${font}`;
-    ctx.fillText("♪", artX + artS / 2, artY + artS * 0.24);
+    ctx.font = `600 ${artS * 0.52}px ${isMusic ? font : `system emoji, ${font}`}`;
+    ctx.fillText(lockActivityArt(template), artX + artS / 2, artY + artS * 0.24);
     const titleX = artX + artS + npH * 0.13;
-    ctx.textAlign = "left";
-    ctx.fillStyle = fg;
-    ctx.font = `600 ${npH * 0.14}px ${font}`;
-    ctx.fillText(np.title, titleX, npTop + npH * 0.09);
-    ctx.fillStyle = fgDim;
-    ctx.font = `400 ${npH * 0.11}px ${font}`;
-    ctx.fillText(np.artist, titleX, npTop + npH * 0.27);
-    ctx.restore();
     const trackX = titleX;
     const trackW = npX + npW - titleX - npH * 0.15;
-    const trackY = npTop + npH * 0.47;
     const trackH = Math.max(2, h * 0.0045);
-    ctx.globalAlpha = 0.25;
-    ctx.fillStyle = fg;
-    ctx.fillRect(trackX, trackY, trackW, trackH);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = fg;
-    ctx.fillRect(trackX, trackY, trackW * 0.38, trackH);
-    const timeSize = npH * 0.085;
-    const timeY = npTop + npH * 0.545;
-    ctx.fillStyle = fgDim;
-    ctx.font = `500 ${timeSize}px ${font}`;
-    ctx.textAlign = "left";
-    ctx.fillText("1:12", trackX, timeY);
-    ctx.textAlign = "right";
-    ctx.fillText("-2:47", trackX + trackW, timeY);
-    drawMediaControls(ctx, titleX + trackW / 2, npTop + npH * 0.8, npH * 0.105, fg);
+    if (isMusic) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = fg;
+      ctx.font = `600 ${npH * 0.14}px ${font}`;
+      ctx.fillText(np.title, titleX, npTop + npH * 0.09);
+      ctx.fillStyle = fgDim;
+      ctx.font = `400 ${npH * 0.11}px ${font}`;
+      ctx.fillText(np.artist, titleX, npTop + npH * 0.27);
+      ctx.restore();
+      const trackY = npTop + npH * 0.47;
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = fg;
+      ctx.fillRect(trackX, trackY, trackW, trackH);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = fg;
+      ctx.fillRect(trackX, trackY, trackW * progress, trackH);
+      const timeSize = npH * 0.085;
+      const timeY = npTop + npH * 0.545;
+      ctx.fillStyle = fgDim;
+      ctx.font = `500 ${timeSize}px ${font}`;
+      ctx.textAlign = "left";
+      ctx.fillText("1:12", trackX, timeY);
+      ctx.textAlign = "right";
+      ctx.fillText("-2:47", trackX + trackW, timeY);
+      drawMediaControls(ctx, titleX + trackW / 2, npTop + npH * 0.8, npH * 0.105, fg);
+    } else {
+      // Live Activity: title + trailing details, artist, progress bar.
+      ctx.textAlign = "left";
+      ctx.fillStyle = fg;
+      ctx.font = `600 ${npH * 0.15}px ${font}`;
+      ctx.fillText(np.title, titleX, npTop + npH * 0.16);
+      if (meta) {
+        ctx.textAlign = "right";
+        ctx.font = `600 ${npH * 0.13}px ${font}`;
+        ctx.fillText(meta, trackX + trackW, npTop + npH * 0.16);
+      }
+      ctx.textAlign = "left";
+      ctx.fillStyle = fgDim;
+      ctx.font = `400 ${npH * 0.12}px ${font}`;
+      ctx.fillText(np.artist, titleX, npTop + npH * 0.38);
+      ctx.restore();
+      const trackY = npTop + npH * 0.66;
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = fg;
+      ctx.fillRect(trackX, trackY, trackW, trackH);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = fg;
+      ctx.fillRect(trackX, trackY, trackW * progress, trackH);
+    }
   }
 
   // Bottom "swipe to open" hint above the home indicator.

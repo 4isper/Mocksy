@@ -128,7 +128,7 @@
       "filters": "brightness, contrast, saturation, blur, grayscale, sepia, remove background",
       "background": "solid, gradient, image, pattern, blur, palette, presets, color, transparent",
       "watermark": "watermark, text, image, position, size",
-      "screen": "chrome, status bar, home screen, lock screen, clock, clock weight, font, compact, notification, notification style, stack, icons, count, now playing, media card, dock, dock icons, app grid, folder, widget, lock widgets, shortcuts, lock icon, hint, glass, dim, battery, charging, glance, depth, subject, home indicator, glare, reflection, reset, apply to all"
+      "screen": "chrome, status bar, home screen, lock screen, clock, clock weight, font, compact, notification, notification style, stack, icons, count, now playing, media card, activity, sports, delivery, flight, template, dock, dock icons, app grid, folder, widget, lock widgets, shortcuts, lock icon, hint, glass, dim, battery, charging, glance, depth, subject, home indicator, glare, reflection, reset, apply to all"
     },
     "copiedToClipboard": "Copied to clipboard!",
     "copyToClipboard": "Copy PNG to clipboard",
@@ -462,6 +462,15 @@
     "screenNowPlayingTitle": "Track title",
     "screenNowPlayingArtist": "Artist",
     "screenNowPlayingArtColor": "Artwork color",
+    "screenNowPlayingTemplate": "Template",
+    "screenNowPlayingTemplateName": {
+      "music": "Music",
+      "sports": "Sports",
+      "delivery": "Delivery",
+      "flight": "Flight"
+    },
+    "screenNowPlayingMeta": "Details",
+    "screenNowPlayingProgress": "Progress",
     "screenShortcutLeft": "Left shortcut",
     "screenShortcutRight": "Right shortcut",
     "screenLockShortcutName": {
@@ -473,7 +482,7 @@
     },
     "screenSectionDepth": "Depth effect",
     "screenDepthEffect": "Depth effect",
-    "screenDepthHint": "Puts the photo subject in front of the clock (image layers)",
+    "screenDepthHint": "Puts the photo subject in front of the clock (image and video layers)",
     "screenDepthGenerating": "Generating… {progress}%",
     "screenDepthNoSubject": "No clear subject found in this photo",
     "screenDepthFailed": "Depth effect failed. Try another photo.",

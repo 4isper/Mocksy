@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { MediaLayer } from "@/lib/types/editor";
 import {
   DEPTH_CUTOUT_MAX_EDGE,
   DEPTH_MAX_COVERAGE,
   DEPTH_MIN_COVERAGE,
   DepthNoSubjectError,
+  canGenerateDepth,
   fitWithinBounds,
+  generateLayerDepthCutout,
   subjectCoverage
 } from "@/lib/media/depthCutout";
 
@@ -32,6 +35,22 @@ describe("depthCutout pure helpers", () => {
     const err = new DepthNoSubjectError();
     expect(err).toBeInstanceOf(Error);
     expect(err.name).toBe("DepthNoSubjectError");
+  });
+
+  it("canGenerateDepth accepts image and video layers with media", () => {
+    const image = { mediaUrl: "data:image/png;base64,x", mediaType: "image" } as MediaLayer;
+    const video = { mediaUrl: "blob:abc", mediaType: "video" } as MediaLayer;
+    expect(canGenerateDepth(image)).toBe(true);
+    expect(canGenerateDepth(video)).toBe(true);
+    expect(canGenerateDepth(undefined)).toBe(false);
+    expect(canGenerateDepth({ mediaUrl: null, mediaType: "none" } as MediaLayer)).toBe(false);
+    expect(canGenerateDepth({ mediaUrl: "", mediaType: "image" } as MediaLayer)).toBe(false);
+  });
+
+  it("generateLayerDepthCutout rejects layers without media", async () => {
+    await expect(generateLayerDepthCutout({ mediaUrl: null, mediaType: "none" } as MediaLayer)).rejects.toThrow(
+      /no media to segment/i
+    );
   });
 
   it("exposes sane coverage bounds", () => {

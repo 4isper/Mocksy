@@ -6,12 +6,12 @@ import { ScreenControls } from "@/components/editor/ScreenControls";
 import { DEFAULT_SCREEN_CHROME } from "@/lib/state/editorScene";
 import { GRID_ICON_PRESETS } from "@/lib/render/screenChrome";
 import { useEditorStore } from "@/lib/state/editorStore";
-import { DepthNoSubjectError, generateDepthCutout } from "@/lib/media/depthCutout";
+import { DepthNoSubjectError, generateLayerDepthCutout } from "@/lib/media/depthCutout";
 import type { ScreenChrome } from "@/lib/types/editor";
 
 vi.mock("@/lib/media/depthCutout", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/media/depthCutout")>();
-  return { ...actual, generateDepthCutout: vi.fn() };
+  return { ...actual, generateLayerDepthCutout: vi.fn() };
 });
 
 afterEach(() => {
@@ -373,6 +373,9 @@ describe("ScreenControls", () => {
       showBatteryPercentage: false,
       batteryCharging: false,
       showGlanceWeather: false,
+      nowPlayingTemplate: null,
+      nowPlayingMeta: null,
+      nowPlayingProgress: null,
       clockColor: null,
       clockSizeFactor: null,
       clockYFactor: null,
@@ -558,6 +561,24 @@ describe("ScreenControls", () => {
     expect(setScreenChrome).toHaveBeenLastCalledWith({ batteryCharging: true });
   });
 
+  it("switches activity template and edits meta and progress", async () => {
+    const setScreenChrome = vi.fn();
+    render(
+      <ScreenControls
+        {...props}
+        setScreenChrome={setScreenChrome}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, showNowPlaying: true, nowPlayingTemplate: "sports" }}
+      />
+    );
+    openSections();
+    await userEvent.click(screen.getByText("editor.screenNowPlayingTemplateName.delivery"));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ nowPlayingTemplate: "delivery" });
+    fireEvent.change(screen.getByLabelText("editor.screenNowPlayingMeta"), { target: { value: "Q3 4:32" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ nowPlayingMeta: "Q3 4:32" });
+    fireEvent.change(screen.getByLabelText("editor.screenNowPlayingProgress"), { target: { value: "75" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ nowPlayingProgress: 0.75 });
+  });
+
   it("toggles the glance weather on android lock screens", async () => {
     const setScreenChrome = vi.fn();
     render(<ScreenControls {...props} setScreenChrome={setScreenChrome} resolvedOs="android" />);
@@ -584,7 +605,7 @@ describe("ScreenControls", () => {
   it("generates a cutout on first enable", async () => {
     const id = useEditorStore.getState().scene.layers[0]!.id;
     useEditorStore.getState().setDepthCutout(id, null);
-    vi.mocked(generateDepthCutout).mockResolvedValue("data:image/png;base64,NEW");
+    vi.mocked(generateLayerDepthCutout).mockResolvedValue("data:image/png;base64,NEW");
     render(<ScreenControls {...props} setScreenChrome={vi.fn()} />);
     openSections();
     await userEvent.click(screen.getByRole("checkbox", { name: "editor.screenDepthEffect" }));
@@ -599,7 +620,7 @@ describe("ScreenControls", () => {
   it("surfaces a dedicated error when no subject is found", async () => {
     const id = useEditorStore.getState().scene.layers[0]!.id;
     useEditorStore.getState().setDepthCutout(id, null);
-    vi.mocked(generateDepthCutout).mockRejectedValue(new DepthNoSubjectError());
+    vi.mocked(generateLayerDepthCutout).mockRejectedValue(new DepthNoSubjectError());
     render(<ScreenControls {...props} setScreenChrome={vi.fn()} />);
     openSections();
     await userEvent.click(screen.getByRole("checkbox", { name: "editor.screenDepthEffect" }));

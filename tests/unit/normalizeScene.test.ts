@@ -824,6 +824,18 @@ describe("ScreenChrome new fields normalization", () => {
     expect(normalizeScene({ screen: {} }).screen.showBatteryPercentage).toBe(false);
   });
 
+  it("normalizes activity template, meta and progress", () => {
+    const s = normalizeScene({
+      screen: { nowPlayingTemplate: "flight", nowPlayingMeta: "UA 214", nowPlayingProgress: 0.7 }
+    });
+    expect(s.screen.nowPlayingTemplate).toBe("flight");
+    expect(s.screen.nowPlayingMeta).toBe("UA 214");
+    expect(s.screen.nowPlayingProgress).toBe(0.7);
+    expect(normalizeScene({ screen: { nowPlayingTemplate: "tv", nowPlayingProgress: 5 } }).screen.nowPlayingTemplate).toBeNull();
+    expect(normalizeScene({ screen: { nowPlayingProgress: 5 } }).screen.nowPlayingProgress).toBe(1);
+    expect(normalizeScene({ screen: {} }).screen.nowPlayingMeta).toBeNull();
+  });
+
   it("normalizes count style, charging and glance flags", () => {
     const s = normalizeScene({
       screen: { notificationStyle: "count", batteryCharging: true, showGlanceWeather: true }

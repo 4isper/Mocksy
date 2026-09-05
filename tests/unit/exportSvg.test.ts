@@ -206,6 +206,57 @@ describe("buildSvgMarkup", () => {
     expect(normal).not.toContain("mix-blend-mode");
   });
 
+  it("sandwiches the depth subject between clock and overlay chrome", () => {
+    const scene = sceneWith({
+      frame: "none",
+      backgroundMode: "transparent",
+      screen: {
+        ...initialScene.screen,
+        enabled: true,
+        style: "lock",
+        time: "10:10",
+        date: "Someday",
+        showNotifications: true,
+        notifications: [{ app: "Mbox", subtitle: "s", color: "#fff" }]
+      }
+    });
+    const box = boxFor(scene);
+    const groups = [
+      {
+        box,
+        mediaHref: MEDIA,
+        mediaWidth: 400,
+        mediaHeight: 100,
+        isOverlay: false,
+        overlayInner: null,
+        depthHref: "data:image/png;base64,CUTOUT"
+      }
+    ];
+    const markup = buildSvgMarkup(scene, { width: 800, height: 600, backgroundHref: null, groups });
+    const dateIdx = markup.indexOf("Someday");
+    const cutIdx = markup.indexOf("data:image/png;base64,CUTOUT");
+    const appIdx = markup.indexOf("Mbox");
+    expect(dateIdx).toBeGreaterThan(-1);
+    expect(cutIdx).toBeGreaterThan(-1);
+    expect(appIdx).toBeGreaterThan(-1);
+    // Clock below the subject, overlay chrome above it.
+    expect(dateIdx).toBeLessThan(cutIdx);
+    expect(cutIdx).toBeLessThan(appIdx);
+  });
+
+  it("omits the subject image without a depth href", () => {
+    const scene = sceneWith({ frame: "none", backgroundMode: "transparent" });
+    const box = boxFor(scene);
+    const markup = buildSvgMarkup(scene, {
+      width: 800,
+      height: 600,
+      backgroundHref: null,
+      groups: [{ box, mediaHref: MEDIA, mediaWidth: 400, mediaHeight: 100, isOverlay: false, overlayInner: null }]
+    });
+    // Wallpaper only — a single <image> element.
+    expect(markup.match(/<image /g)).toHaveLength(1);
+  });
+
   it("embeds the screen chrome inside the screen clip when enabled", () => {
     const scene = sceneWith({ frame: "none", backgroundMode: "transparent", screen: { ...initialScene.screen, enabled: true } });
     const box = boxFor(scene);

@@ -1,5 +1,8 @@
+import type { MediaLayer } from "@/lib/types/editor";
 import { removeImageBackground, type BackgroundRemovalProgress } from "@/lib/media/backgroundRemoval";
 import { layerContext } from "@/lib/render/canvasFactory";
+import { loadVideoFrame } from "@/lib/render/canvasMedia";
+import { isVideoLayer } from "@/lib/render/mediaKind";
 
 /**
  * Depth-effect subject cutouts (iOS-style "photo in front of the clock").
@@ -55,6 +58,50 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error("Failed to decode the depth cutout."));
     img.src = src;
   });
+}
+
+/** A layer can feed the depth effect when it carries image or video media
+ *  (videos segment from the poster frame). Pure. */
+export function canGenerateDepth(layer: MediaLayer | undefined): boolean {
+  return (
+    !!layer &&
+    typeof layer.mediaUrl === "string" &&
+    layer.mediaUrl.length > 0 &&
+    (layer.mediaType === "image" || layer.mediaType === "video")
+  );
+}
+
+/** Snapshots a decoded video element to a JPEG data URL (pure pixels, no
+ *  metadata dependency beyond the element itself). */
+function videoFrameToDataUrl(video: HTMLVideoElement): string {
+  const w = video.videoWidth || 2;
+  const h = video.videoHeight || 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Failed to capture the video poster frame.");
+  ctx.drawImage(video, 0, 0, w, h);
+  return canvas.toDataURL("image/jpeg", 0.92);
+}
+
+/** Segments the subject out of any eligible layer — video layers contribute
+ *  their poster frame. Rejects with `DepthNoSubjectError`/generic errors
+ *  like `generateDepthCutout`. Client-only. */
+export async function generateLayerDepthCutout(
+  layer: MediaLayer,
+  onProgress?: (p: BackgroundRemovalProgress) => void
+): Promise<string> {
+  if (isVideoLayer(layer) && layer.mediaUrl) {
+    const frame = await loadVideoFrame(layer.mediaUrl, layer.videoPosterTime ?? 0);
+    try {
+      return await generateDepthCutout(videoFrameToDataUrl(frame), onProgress);
+    } finally {
+      frame.remove();
+    }
+  }
+  if (!layer.mediaUrl) throw new Error("This layer has no media to segment.");
+  return generateDepthCutout(layer.mediaUrl, onProgress);
 }
 
 /** Segments the subject out of an image data/blob URL and resolves with a

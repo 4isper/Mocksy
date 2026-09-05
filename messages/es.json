@@ -513,7 +513,16 @@
     "screenDepthHint": "Puts the photo subject in front of the clock (image layers)",
     "screenDepthGenerating": "Generating… {progress}%",
     "screenDepthNoSubject": "No clear subject found in this photo",
-    "screenDepthFailed": "Depth effect failed. Try another photo."
+    "screenDepthFailed": "Depth effect failed. Try another photo.",
+    "screenNowPlayingTemplate": "Template",
+    "screenNowPlayingTemplateName": {
+      "music": "Music",
+      "sports": "Sports",
+      "delivery": "Delivery",
+      "flight": "Flight"
+    },
+    "screenNowPlayingMeta": "Details",
+    "screenNowPlayingProgress": "Progress"
   },
   "frame": {
     "none": "Ninguno",

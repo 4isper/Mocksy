@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screenChromeElements, screenClockElements, screenOverlayElements, screenChromeSvg, drawScreenChrome, drawScreenClock, drawScreenOverlay, lockClockAnchor, androidGridGeom, ANDROID_GRID_APPS, GRID_ICON_PRESETS, SCREEN_CHROME_DOCK_COLORS, lockClockWeight, lockClockFontFamily, lockClockLayout, lockNotificationStyle, lockGlassAlpha, lockSurfaceBg, lockStackCardBg, lockDimAlpha, lockBatteryLevel, lockShortcutsVisible, lockShortcutKind, lockHintLabel, lockNowPlaying, lockWidgetList } from "@/lib/render/screenChrome";
+import { screenChromeElements, screenClockElements, screenOverlayElements, screenChromeSvg, drawScreenChrome, drawScreenClock, drawScreenOverlay, lockClockAnchor, androidGridGeom, ANDROID_GRID_APPS, GRID_ICON_PRESETS, SCREEN_CHROME_DOCK_COLORS, lockClockWeight, lockClockFontFamily, lockClockLayout, lockNotificationStyle, lockGlassAlpha, lockSurfaceBg, lockStackCardBg, lockDimAlpha, lockBatteryLevel, lockShortcutsVisible, lockShortcutKind, lockHintLabel, lockNowPlaying, lockActivityTemplate, lockActivityArt, lockActivityProgress, lockActivityMeta, lockWidgetList } from "@/lib/render/screenChrome";
 import { frameHasDynamicIsland, getChromeSpec } from "@/lib/render/deviceChrome";
 import { frameOs, getFrameSpec, frameViewBox } from "@/lib/render/frames";
 import { buildSceneCss } from "@/lib/render/mockupRenderer";
@@ -1308,6 +1308,40 @@ describe("modern lock screen (iOS 27 / Android 17)", () => {
     expect(ios).toContain('stroke-width="2.8"');
   });
 
+  it("live activity templates restyle the player card", () => {
+    const sports = screenChromeElements(
+      chrome({
+        showNowPlaying: true,
+        nowPlayingTemplate: "sports",
+        nowPlayingTitle: "LAL 102 — 98 BOS",
+        nowPlayingArtist: "Q3 · Final",
+        nowPlayingMeta: "ESPN"
+      }),
+      W, H, "t"
+    );
+    expect(sports).toContain("⚽");
+    expect(sports).toContain("LAL 102 — 98 BOS");
+    expect(sports).toContain("ESPN");
+    // No music-only chrome: times and playback controls.
+    expect(sports).not.toContain("1:12");
+    expect(sports).not.toContain("-2:47");
+    expect(lockActivityTemplate(chrome({}))).toBe("music");
+    expect(lockActivityTemplate(chrome({ nowPlayingTemplate: "flight" }))).toBe("flight");
+    expect(lockActivityArt("delivery")).toBe("📦");
+    expect(lockActivityProgress(chrome({ nowPlayingProgress: 2 }))).toBe(1);
+    expect(lockActivityProgress(chrome({}))).toBe(0.38);
+    expect(lockActivityMeta(chrome({ nowPlayingMeta: "" }))).toBeNull();
+  });
+
+  it("now playing progress drives the fill width", () => {
+    const fillOf = (p: number | null) => {
+      const out = screenChromeElements(chrome({ showNowPlaying: true, nowPlayingProgress: p }), W, H, "t");
+      const m = out.match(/<rect x="[\d.]+" y="[\d.]+" width="([\d.]+)" height="3.8" rx="[\d.]+" fill="#ffffff"\/>/);
+      return Number(m![1]);
+    };
+    expect(fillOf(0.75) / fillOf(0.25)).toBeCloseTo(3, 0);
+  });
+
   it("canvas draws fingerprint rings on android lock", () => {
     const arcs: unknown[][] = [];
     const c = {
@@ -1497,6 +1531,47 @@ describe("modern lock screen (iOS 27 / Android 17)", () => {
     const ios = screenChromeElements(chrome({ os: "ios", showGlanceWeather: true }), W, H, "t", "iphone15");
     expect(ios).toContain(">Tuesday, August 4</text>");
     expect(ios).not.toContain("⛅");
+  });
+
+  it("canvas draws live activity meta without music chrome", () => {
+    const calls = { fillText: [] as unknown[][] };
+    const c = {
+      save: () => {},
+      restore: () => {},
+      translate: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      arc: () => {},
+      arcTo: () => {},
+      closePath: () => {},
+      fill: () => {},
+      stroke: () => {},
+      fillRect: () => {},
+      fillText: (...a: unknown[]) => calls.fillText.push(a),
+      measureText: () => ({ width: 10 }),
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      setLineDash: () => {},
+      clip: () => {},
+      set fillStyle(_v: unknown) {},
+      set strokeStyle(_v: unknown) {},
+      set lineWidth(_v: unknown) {},
+      set lineCap(_v: unknown) {},
+      set font(_v: unknown) {},
+      set textAlign(_v: unknown) {},
+      set textBaseline(_v: unknown) {},
+      set globalAlpha(_v: unknown) {}
+    } as unknown as CanvasRenderingContext2D;
+    drawScreenChrome(
+      c,
+      chrome({ showNowPlaying: true, nowPlayingTemplate: "delivery", nowPlayingMeta: "12 min away" }),
+      0, 0, W, H
+    );
+    const texts = calls.fillText.map((a) => String(a[0]));
+    expect(texts).toContain("12 min away");
+    expect(texts).toContain("📦");
+    expect(texts).not.toContain("1:12");
+    expect(texts).not.toContain("-2:47");
   });
 
   it("canvas draws the count capsule label", () => {

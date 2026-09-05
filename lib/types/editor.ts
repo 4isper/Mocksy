@@ -87,6 +87,9 @@ export type LockNotificationStyle = "cards" | "stack" | "icons" | "count";
 export type LockShortcutKind = "flashlight" | "camera" | "wallet" | "dnd" | "none";
 /** Lock-screen widget kind (iOS widgets below the clock / Android At a Glance). */
 export type LockWidgetKind = "weather" | "battery" | "activity" | "calendar";
+/** Now Playing card template: classic media player or a Live Activity style
+ *  (sports score, delivery tracking, flight progress). */
+export type NowPlayingTemplate = "music" | "sports" | "delivery" | "flight";
 
 /** On-screen UI decoration drawn above the media: status bar, lock-screen
  *  clock/date, home dock, home indicator. All flags live in one object so the
@@ -194,6 +197,15 @@ export interface ScreenChrome {
   nowPlayingArtist?: string | null;
   /** Artwork tile color for the Now Playing card. */
   nowPlayingArtColor?: string | null;
+  /** Now Playing card template. Absent/null renders the classic media player. */
+  nowPlayingTemplate?: NowPlayingTemplate | null;
+  /** Trailing details line for Live Activity templates (e.g. "Q3 · 4:32",
+   *  "12 min away", "UA 214"), right-aligned on the title row. Ignored by
+   *  the music template. */
+  nowPlayingMeta?: string | null;
+  /** Progress fill 0..1 for the card's progress bar. Absent/null uses the
+   *  legacy 0.38 fill. */
+  nowPlayingProgress?: number | null;
   /** Bottom "swipe to open" hint above the home indicator. */
   showLockHint?: boolean;
   /** Custom hint text. Absent/null uses the OS default ("Swipe up to open"

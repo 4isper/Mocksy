@@ -3,14 +3,14 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useEditorStore } from "@/lib/state/editorStore";
-import { canRemoveBackground } from "@/lib/media/backgroundRemoval";
-import { DepthNoSubjectError, generateDepthCutout } from "@/lib/media/depthCutout";
+import { DepthNoSubjectError, canGenerateDepth, generateLayerDepthCutout } from "@/lib/media/depthCutout";
 import type {
   LockClockFont,
   LockClockLayout,
   LockNotificationStyle,
   LockShortcutKind,
   LockWidgetKind,
+  NowPlayingTemplate,
   ScreenChrome,
   ScreenChromeStyle,
   ScreenChromeTheme
@@ -79,6 +79,7 @@ const CLOCK_LAYOUTS: LockClockLayout[] = ["large", "compact"];
 const NOTIFICATION_STYLES: LockNotificationStyle[] = ["cards", "stack", "icons", "count"];
 const LOCK_SHORTCUTS: LockShortcutKind[] = ["flashlight", "camera", "wallet", "dnd", "none"];
 const LOCK_WIDGETS: LockWidgetKind[] = ["weather", "battery", "activity", "calendar"];
+const NOW_PLAYING_TEMPLATES: NowPlayingTemplate[] = ["music", "sports", "delivery", "flight"];
 
 /** Format a lock-clock factor (0..1) as a readable percentage for aria. */
 function clockFactorPct(v: number): string {
@@ -113,6 +114,9 @@ function screenChromeCustomized(screen: ScreenChrome): boolean {
     optionCustomized(screen.nowPlayingTitle) ||
     optionCustomized(screen.nowPlayingArtist) ||
     optionCustomized(screen.nowPlayingArtColor) ||
+    optionCustomized(screen.nowPlayingTemplate) ||
+    optionCustomized(screen.nowPlayingMeta) ||
+    optionCustomized(screen.nowPlayingProgress) ||
     screen.showLockHint === true ||
     optionCustomized(screen.lockHintText) ||
     screen.showLockIcon === true ||
@@ -168,6 +172,9 @@ const RESET_ALL_CHROME: Partial<ScreenChrome> = {
   nowPlayingTitle: null,
   nowPlayingArtist: null,
   nowPlayingArtColor: null,
+  nowPlayingTemplate: null,
+  nowPlayingMeta: null,
+  nowPlayingProgress: null,
   showLockHint: false,
   lockHintText: null,
   showLockIcon: false,
@@ -312,7 +319,7 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
   const setMediaUploadError = useEditorStore((s) => s.setMediaUploadError);
   const [depthProgress, setDepthProgress] = useState<number | null>(null);
   const depthLayerLocked = activeLayer?.locked === true;
-  const depthEligible = canRemoveBackground(activeLayer);
+  const depthEligible = canGenerateDepth(activeLayer);
   const depthOn = activeLayer?.depthEnabled === true && !!activeLayer?.depthCutoutUrl;
 
   const handleDepthToggle = async (on: boolean) => {
@@ -325,13 +332,13 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
       setDepthEnabled(activeLayer.id, true);
       return;
     }
-    if (!activeLayer.mediaUrl) return;
+    if (!canGenerateDepth(activeLayer)) return;
     const layerId = activeLayer.id;
-    const mediaUrl = activeLayer.mediaUrl;
+    const sourceLayer = activeLayer;
     setGeneratingDepth(true);
     setDepthProgress(0);
     try {
-      const cutoutUrl = await generateDepthCutout(mediaUrl, (p) => {
+      const cutoutUrl = await generateLayerDepthCutout(sourceLayer, (p) => {
         if (typeof p.progress === "number") setDepthProgress(Math.round(p.progress));
       });
       setDepthCutout(layerId, cutoutUrl);
@@ -665,6 +672,13 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
             <span className="track" aria-hidden="true" />
             <span>{t("editor.screenShowNowPlaying")}</span>
           </label>
+          <Segmented
+            label={t("editor.screenNowPlayingTemplate")}
+            value={screen.nowPlayingTemplate ?? "music"}
+            options={NOW_PLAYING_TEMPLATES.map((tpl) => ({ value: tpl, label: t(`editor.screenNowPlayingTemplateName.${tpl}`) }))}
+            onChange={(nowPlayingTemplate) => setScreenChrome({ nowPlayingTemplate })}
+            disabled={!screen.enabled}
+          />
           {screen.showNowPlaying === true ? (
             <>
               <label className="field">
@@ -696,6 +710,31 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
                     onChange={(e) => setScreenChrome({ nowPlayingArtColor: e.target.value })}
                   />
                 </div>
+              </label>
+              {(screen.nowPlayingTemplate ?? "music") !== "music" ? (
+                <label className="field">
+                  <span>{t("editor.screenNowPlayingMeta")}</span>
+                  <input
+                    value={screen.nowPlayingMeta ?? ""}
+                    disabled={!screen.enabled}
+                    placeholder="Q3 · 4:32"
+                    onChange={(e) => setScreenChrome({ nowPlayingMeta: e.target.value || null })}
+                  />
+                </label>
+              ) : null}
+              <label className="field">
+                <span>{t("editor.screenNowPlayingProgress")}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  disabled={!screen.enabled}
+                  value={Math.round((screen.nowPlayingProgress ?? 0.38) * 100)}
+                  aria-label={t("editor.screenNowPlayingProgress")}
+                  aria-valuetext={`${Math.round((screen.nowPlayingProgress ?? 0.38) * 100)}%`}
+                  onChange={(e) => setScreenChrome({ nowPlayingProgress: Number(e.target.value) / 100 })}
+                />
               </label>
             </>
           ) : null}

@@ -9,6 +9,7 @@ import type {
   BlendMode,
   FrameInstance,
   GradientType,
+  NowPlayingTemplate,
   LockClockFont,
   LockClockLayout,
   LockNotificationStyle,
@@ -50,6 +51,7 @@ const LOCK_CLOCK_LAYOUTS: LockClockLayout[] = ["large", "compact"];
 const LOCK_NOTIFICATION_STYLES: LockNotificationStyle[] = ["cards", "stack", "icons", "count"];
 const LOCK_SHORTCUT_KINDS: LockShortcutKind[] = ["flashlight", "camera", "wallet", "dnd", "none"];
 const LOCK_WIDGET_KINDS: LockWidgetKind[] = ["weather", "battery", "activity", "calendar"];
+const NOW_PLAYING_TEMPLATES: NowPlayingTemplate[] = ["music", "sports", "delivery", "flight"];
 
 // Caps on attacker-controlled collection sizes. A crafted share URL could
 // otherwise carry a million-item `layers`/`annotations` array and freeze the
@@ -146,6 +148,9 @@ export function normalizeScreenChrome(raw: unknown, fallback: ScreenChrome = ini
     nowPlayingTitle: cappedStr(r.nowPlayingTitle, 60),
     nowPlayingArtist: cappedStr(r.nowPlayingArtist, 60),
     nowPlayingArtColor: colorStr(r.nowPlayingArtColor, null),
+    nowPlayingTemplate: pickOrNull(r.nowPlayingTemplate, NOW_PLAYING_TEMPLATES),
+    nowPlayingMeta: cappedStr(r.nowPlayingMeta, 40),
+    nowPlayingProgress: numOrNull(r.nowPlayingProgress, 0, 1),
     showLockHint: r.showLockHint === true,
     lockHintText: cappedStr(r.lockHintText, 80),
     showLockIcon: r.showLockIcon === true,
