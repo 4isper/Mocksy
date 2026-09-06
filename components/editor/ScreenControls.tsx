@@ -832,7 +832,8 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
             </div>
           </label>
 
-            {/* Custom dock icons: label + color (+ emoji). */}
+            {/* Custom dock icons: color + emoji (labels aren't rendered
+                on device docks, like the real OSes). */}
             <div className="dock-icons-editor">
               <p className="field-hint">{t("editor.screenDockIconsHint")}</p>
               {(screen.dockIcons ?? [
@@ -849,13 +850,6 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
                     value={icon.color}
                     aria-label={`${t("editor.screenDockIconColor")} ${i + 1}`}
                     onChange={(e) => updateDockIcon(i, { ...icon, color: e.target.value })}
-                  />
-                  <input
-                    type="text"
-                    disabled={!screen.enabled}
-                    value={icon.label}
-                    aria-label={`${t("editor.screenDockIconLabel")} ${i + 1}`}
-                    onChange={(e) => updateDockIcon(i, { ...icon, label: e.target.value })}
                   />
                   <input
                     type="text"

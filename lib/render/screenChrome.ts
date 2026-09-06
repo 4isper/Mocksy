@@ -238,6 +238,9 @@ function chromePalette(chrome: ScreenChrome) {
 }
 
 export const SCREEN_CHROME_FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+/** Font stack for emoji glyphs: color emoji where available, with a readable
+ *  white monochrome fallback (instead of inherited black) elsewhere. */
+export const SCREEN_CHROME_EMOJI_FONT = `'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',${SCREEN_CHROME_FONT}`;
 export const SCREEN_CHROME_DOCK_COLORS = ["#30d158", "#0a84ff", "#ff9f0a", "#ff375f"];
 
 /** Default Android home-screen app grid: 20 labeled app icons + 4 dock icons.
@@ -788,6 +791,85 @@ function androidGoogleGlyphSvg(cx: number, cy: number, g: number): string {
   );
 }
 
+/** One home-grid cell: app tile (Material circle or iOS squircle) with emoji
+ *  and label, or a folder tile. Shared by the Android and iOS home grids. */
+function homeGridCellSvg(
+  app: { label: string; color: string; emoji?: string } | null,
+  folder: { label: string; color: string } | null,
+  cx: number,
+  cy: number,
+  geom: AndroidGridGeom,
+  fg: string,
+  squircle: boolean
+): string {
+  if (folder) {
+    return androidFolderSvg(cx, cy, geom.iconSize, folder.color, folder.label, geom.labelSize, fg);
+  }
+  const a = app!;
+  const tile = squircle
+    ? `<path d="${superellipseSvg(cx - geom.iconSize / 2, cy - geom.iconSize / 2, geom.iconSize, geom.iconSize)}" fill="${escapeMarkup(a.color)}"/>`
+    : `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(geom.iconSize / 2)}" fill="${escapeMarkup(a.color)}"/>`;
+  const emoji = a.emoji
+    ? `<text x="${n(cx)}" y="${n(cy - geom.iconSize * 0.12)}" font-size="${n(geom.iconSize * 0.78)}" fill="#ffffff" font-family="${SCREEN_CHROME_EMOJI_FONT}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(a.emoji)}</text>`
+    : "";
+  const labelY = geom.labelY(cy);
+  return (
+    tile +
+    emoji +
+    `<text x="${n(cx)}" y="${n(labelY)}" font-size="${n(geom.labelSize)}" font-weight="500" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${esc(a.label || "App")}</text>`
+  );
+}
+
+/** Pixel-style At a Glance bar: transparent date/weather rows above the app
+ *  grid (no cards, like the real launcher). One row per widget. */
+function androidGlanceSvg(
+  widgets: Array<{ type: "clock" | "weather" }>,
+  w: number,
+  top: number,
+  rowH: number,
+  h: number,
+  fg: string,
+  fgDim: string
+): string {
+  const parts: string[] = [];
+  const x = w * 0.07;
+  widgets.slice(0, 2).forEach((widget, i) => {
+    const y = top + i * rowH;
+    if (widget.type === "clock") {
+      parts.push(
+        `<text x="${n(x)}" y="${n(y + rowH * 0.08)}" font-size="${n(rowH * 0.42)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">9:41</text>`,
+        `<text x="${n(x)}" y="${n(y + rowH * 0.56)}" font-size="${n(h * 0.018)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">Tuesday, Sep 2</text>`
+      );
+    } else {
+      parts.push(
+        `<text x="${n(x)}" y="${n(y + rowH * 0.08)}" font-size="${n(h * 0.018)}" font-weight="500" fill="${fgDim}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">San Francisco</text>`,
+        `<text x="${n(x)}" y="${n(y + rowH * 0.34)}" font-size="${n(rowH * 0.42)}" font-weight="600" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">72°</text>`
+      );
+    }
+  });
+  return parts.join("");
+}
+
+/** Microphone glyph at the right end of the Google search pill. */
+function searchMicSvg(cx: number, cy: number, m: number): string {
+  const c = "#5f6368";
+  return [
+    `<rect x="${n(cx - m * 0.09)}" y="${n(cy - m * 0.21)}" width="${n(m * 0.18)}" height="${n(m * 0.3)}" rx="${n(m * 0.09)}" fill="${c}"/>`,
+    `<path d="M ${n(cx - m * 0.14)} ${n(cy - m * 0.02)} A ${n(m * 0.14)} ${n(m * 0.14)} 0 0 0 ${n(cx + m * 0.14)} ${n(cy - m * 0.02)}" fill="none" stroke="${c}" stroke-width="${n(m * 0.045)}" stroke-linecap="round"/>`,
+    `<path d="M ${n(cx)} ${n(cy + m * 0.12)} L ${n(cx)} ${n(cy + m * 0.2)} M ${n(cx - m * 0.06)} ${n(cy + m * 0.2)} L ${n(cx + m * 0.06)} ${n(cy + m * 0.2)}" stroke="${c}" stroke-width="${n(m * 0.045)}" stroke-linecap="round" fill="none"/>`
+  ].join("");
+}
+
+/** Lens glyph: ringed lens with a handle, right of the mic. */
+function searchLensSvg(cx: number, cy: number, m: number): string {
+  const c = "#5f6368";
+  const r = m * 0.13;
+  return [
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r)}" fill="none" stroke="${c}" stroke-width="${n(m * 0.05)}"/>`,
+    `<path d="M ${n(cx + r * 0.7)} ${n(cy + r * 0.7)} L ${n(cx + r * 1.5)} ${n(cy + r * 1.5)}" stroke="${c}" stroke-width="${n(m * 0.05)}" stroke-linecap="round"/>`
+  ].join("");
+}
+
 /** SVG inner markup (elements only, no <svg> wrapper) for the screen chrome.
  *  `uid` disambiguates gradient ids when the chrome appears multiple times.
  *  `frame` drives the per-device geometry (island, status bar metrics, dock). */
@@ -926,16 +1008,19 @@ function screenChromeParts(
     over.push(
       `<text x="${n(barX + barH * 1.7)}" y="${n(barY + barH * 0.36)}" font-size="${n(barH * 0.42)}" font-weight="400" fill="#9aa0a6" font-family="${SCREEN_CHROME_FONT}" text-anchor="start" dominant-baseline="hanging">${esc("Search")}</text>`
     );
+    // Microphone + Lens actions at the right end of the pill.
+    over.push(searchMicSvg(barX + barW - barH * 1.18, gY, barH));
+    over.push(searchLensSvg(barX + barW - barH * 0.62, gY, barH));
 
-    // App grid: 4 columns, 5 rows of circular Material icons with labels.
+    // App grid: circular Material icons with labels (column/row counts are
+    // user-configurable).
     const widgetRows = Math.min(chrome.widgets?.length ?? 0, 2);
     const grid = androidGridGeom(w, h, barY, barH, spec.dock.height, spec.dock.bottomOffset, chrome.gridCols ?? 4, chrome.gridRows ?? 5, widgetRows);
-    // Android home widgets in the reserved band above the app grid.
+    // At a Glance bar above the app grid (transparent, like the launcher).
     if (widgetRows > 0) {
       const widgetTop = barY + barH + h * 0.03;
-      const widgetH = grid.widgetRowHeight;
       const widgets = (chrome.widgets ?? []).slice(0, 2);
-      over.push(androidWidgetsSvg(widgets, w, widgetTop, widgetH, h, fg));
+      over.push(androidGlanceSvg(widgets, w, widgetTop, grid.widgetRowHeight, h, fg, fgDim));
     }
     if (grid.fits) {
       const folders = chrome.folders ?? [];
@@ -946,18 +1031,9 @@ function screenChromeParts(
       for (let i = 0; i < totalCells; i++) {
         const { cx, cy } = grid.center(i);
         if (i < apps.length) {
-          const app = apps[i]!;
-          const labelY = grid.labelY(cy);
-          over.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(grid.iconSize / 2)}" fill="${escapeMarkup(app.color)}"/>`);
-          if (app.emoji) {
-            over.push(`<text x="${n(cx)}" y="${n(cy - grid.iconSize * 0.12)}" font-size="${n(grid.iconSize * 0.78)}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(app.emoji)}</text>`);
-          }
-          over.push(
-            `<text x="${n(cx)}" y="${n(labelY)}" font-size="${n(grid.labelSize)}" font-weight="500" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${esc(app.label || "App")}</text>`
-          );
+          over.push(homeGridCellSvg(apps[i]!, null, cx, cy, grid, fg, false));
         } else {
-          const folder = folders[i - apps.length]!;
-          over.push(androidFolderSvg(cx, cy, grid.iconSize, folder.color, folder.label, grid.labelSize, fg));
+          over.push(homeGridCellSvg(null, folders[i - apps.length]!, cx, cy, grid, fg, false));
         }
       }
     }
@@ -982,17 +1058,54 @@ function screenChromeParts(
         tile
           ? `<circle cx="${n(diconX + dsize / 2)}" cy="${n(diconY + dsize / 2)}" r="${n(dsize / 2)}" fill="${escapeMarkup(tile.color)}"/>` +
             (tile.emoji
-              ? `<text x="${n(diconX + dsize / 2)}" y="${n(diconY + dsize * 0.12)}" font-size="${n(dsize * 0.72)}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(tile.emoji)}</text>`
+              ? `<text x="${n(diconX + dsize / 2)}" y="${n(diconY + dsize * 0.12)}" font-size="${n(dsize * 0.72)}" fill="#ffffff" font-family="${SCREEN_CHROME_EMOJI_FONT}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(tile.emoji)}</text>`
               : "")
           : `<circle cx="${n(diconX + dsize / 2)}" cy="${n(diconY + dsize / 2)}" r="${n(dsize / 2)}" fill="${color}"/>`
       );
     });
   } else if (chrome.style === "home" && chrome.showDock && os !== "desktop" && !isAndroidHome(chrome)) {
-    // iOS dock: rounded rect with colored app icons.
+    // iOS home screen: widget band + app grid with squircle tiles, page dots
+    // and dock over the media wallpaper (no dock labels, like the real OS).
+    const statusH = h * (spec.statusBarTimeY + spec.statusBarFontSize * 1.2);
+    // Home widgets in the reserved band above the app grid.
+    const widgetRows = Math.min(chrome.widgets?.length ?? 0, 2);
+    const grid = androidGridGeom(w, h, statusH, 0, spec.dock.height, spec.dock.bottomOffset, chrome.gridCols ?? 4, chrome.gridRows ?? 5, widgetRows);
+    if (widgetRows > 0) {
+      const widgetTop = statusH + h * 0.03;
+      const widgets = (chrome.widgets ?? []).slice(0, 2);
+      over.push(androidWidgetsSvg(widgets, w, widgetTop, grid.widgetRowHeight, h, fg));
+    }
+    if (grid.fits) {
+      const folders = chrome.folders ?? [];
+      const cellCount = grid.cols * grid.rows;
+      const folderCount = Math.min(folders.length, cellCount);
+      const apps = androidGridApps(chrome).slice(0, cellCount - folderCount);
+      const totalCells = apps.length + folderCount;
+      for (let i = 0; i < totalCells; i++) {
+        const { cx, cy } = grid.center(i);
+        if (i < apps.length) {
+          over.push(homeGridCellSvg(apps[i]!, null, cx, cy, grid, fg, true));
+        } else {
+          over.push(homeGridCellSvg(null, folders[i - apps.length]!, cx, cy, grid, fg, true));
+        }
+      }
+    }
+
+    // Page dots above the dock (always on the iOS home screen).
+    const dockHPx = h * spec.dock.height;
+    const dockTop = h - dockHPx - h * spec.dock.bottomOffset;
+    const dotR = h * 0.0045;
+    const dotPitch = dotR * 2 + w * 0.02;
+    const dotsY = dockTop - h * 0.02;
+    [-1, 0, 1].forEach((k, idx) => {
+      over.push(`<circle cx="${n(w / 2 + k * dotPitch)}" cy="${n(dotsY)}" r="${n(dotR)}" fill="${fg}" opacity="${idx === 1 ? 1 : 0.4}"/>`);
+    });
+
+    // iOS dock: rounded rect with colored app icons (no labels, like the OS).
     const dockW = w * 0.94;
-    const dockH = h * spec.dock.height;
+    const dockH = dockHPx;
     const dockX = (w - dockW) / 2;
-    const dockY = h - dockH - h * spec.dock.bottomOffset;
+    const dockY = dockTop;
     over.push(`<rect x="${n(dockX)}" y="${n(dockY)}" width="${n(dockW)}" height="${n(dockH)}" rx="${n(dockH * 0.4)}" fill="${dockBackground}"/>`);
     const size = w * spec.dock.iconSize;
     const gap = (dockW - size * 4) / 5;
@@ -1002,28 +1115,17 @@ function screenChromeParts(
       const iconX = dockX + gap + i * (size + gap);
       const tile = customIcons?.[i];
       if (tile) {
-        // Custom launcher tile: colored rounded square + optional emoji glyph.
+        // Custom launcher tile: colored squircle + optional emoji glyph.
         over.push(`<path d="${superellipseSvg(iconX, iconY, size, size)}" fill="${escapeMarkup(tile.color)}"/>`);
         if (tile.emoji) {
           over.push(
-            `<text x="${n(iconX + size / 2)}" y="${n(iconY + size * 0.15)}" font-size="${n(size * 0.72)}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(tile.emoji)}</text>`
+            `<text x="${n(iconX + size / 2)}" y="${n(iconY + size * 0.15)}" font-size="${n(size * 0.72)}" fill="#ffffff" font-family="${SCREEN_CHROME_EMOJI_FONT}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(tile.emoji)}</text>`
           );
         }
       } else {
         over.push(`<path d="${superellipseSvg(iconX, iconY, size, size)}" fill="${color}"/>`);
       }
     });
-    if (customIcons) {
-      const labelH = h * 0.02;
-      customIcons.forEach((tile, i) => {
-        if (tile.label) {
-          const iconX = dockX + gap + i * (size + gap);
-          over.push(
-            `<text x="${n(iconX + size / 2)}" y="${n(iconY + size + labelH * 0.35)}" font-size="${n(labelH)}" font-weight="500" fill="${fg}" font-family="${SCREEN_CHROME_FONT}" text-anchor="middle" dominant-baseline="hanging">${escapeMarkup(tile.label)}</text>`
-          );
-        }
-      });
-    }
   }
 
   if (chrome.showStatusBar) {
@@ -1476,6 +1578,13 @@ function screenChromeParts(
     );
   }
 
+  // Android gesture pill (Pixel navigation handle).
+  if (chrome.style === "home" && chrome.showHomeIndicator && os === "android") {
+    const gh = Math.max(2, h * 0.005);
+    const gw = w * 0.26;
+    over.push(`<rect x="${n(w / 2 - gw / 2)}" y="${n(h - gh - h * 0.02)}" width="${n(gw)}" height="${n(gh)}" rx="${n(gh / 2)}" fill="${indicator}"/>`);
+  }
+
   return { under, over };
 }
 
@@ -1832,14 +1941,16 @@ export function drawScreenOverlay(
     ctx.textAlign = "left";
     ctx.textBaseline = "hanging";
     ctx.fillText("Search", barX + barH * 1.7, barY + barH * 0.36);
+    drawSearchMic(ctx, barX + barW - barH * 1.18, barY + barH / 2, barH);
+    drawSearchLens(ctx, barX + barW - barH * 0.62, barY + barH / 2, barH);
 
     const widgetRows = Math.min(chrome.widgets?.length ?? 0, 2);
     const grid = androidGridGeom(w, h, barY, barH, spec.dock.height, spec.dock.bottomOffset, chrome.gridCols ?? 4, chrome.gridRows ?? 5, widgetRows);
-    // Android home widgets in the reserved band above the app grid.
+    // At a Glance bar above the app grid (transparent, like the launcher).
     if (widgetRows > 0) {
       const widgetTop = barY + barH + h * 0.03;
       const widgets = (chrome.widgets ?? []).slice(0, 2);
-      drawAndroidWidgets(ctx, widgets, w, widgetTop, grid.widgetRowHeight, h, fg, font);
+      drawAndroidGlance(ctx, widgets, w, widgetTop, grid.widgetRowHeight, h, fg, fgDim, font);
     }
     ctx.textAlign = "center";
     ctx.fillStyle = fg;
@@ -1853,24 +1964,9 @@ export function drawScreenOverlay(
       for (let i = 0; i < totalCells; i++) {
         const { cx, cy } = grid.center(i);
         if (i < apps.length) {
-          const app = apps[i]!;
-          const labelY = grid.labelY(cy);
-          ctx.beginPath();
-          ctx.arc(cx, cy, grid.iconSize / 2, 0, Math.PI * 2);
-          ctx.fillStyle = app.color;
-          ctx.fill();
-          if (app.emoji) {
-            ctx.textAlign = "center";
-            ctx.textBaseline = "hanging";
-            ctx.font = `${grid.iconSize * 0.78}px system emoji`;
-            ctx.fillText(app.emoji, cx, cy - grid.iconSize * 0.12);
-          }
-          ctx.fillStyle = fg;
-          ctx.font = `500 ${grid.labelSize}px ${font}`;
-          ctx.fillText(app.label || "App", cx, labelY);
+          drawHomeGridCell(ctx, apps[i]!, null, cx, cy, grid, fg, font, false);
         } else {
-          const folder = folders[i - apps.length]!;
-          drawAndroidFolder(ctx, cx, cy, grid.iconSize, folder.color, folder.label, grid.labelSize, fg, font);
+          drawHomeGridCell(ctx, null, folders[i - apps.length]!, cx, cy, grid, fg, font, false);
         }
       }
     }
@@ -1901,16 +1997,60 @@ export function drawScreenOverlay(
       if (tile?.emoji) {
         ctx.textAlign = "center";
         ctx.textBaseline = "hanging";
+        ctx.fillStyle = "#ffffff";
         ctx.font = `${dsize * 0.72}px system emoji`;
         ctx.fillText(tile.emoji, cx, diconY + dsize * 0.12);
       }
     });
   } else if (chrome.style === "home" && chrome.showDock && os !== "desktop" && !isAndroidHome(chrome)) {
-    // iOS dock: rounded rect with colored app icons.
+    // iOS home screen: widget band + app grid with squircle tiles, page dots
+    // and dock (no dock labels, like the real OS). Mirrors the SVG branch.
+    const statusH = h * (spec.statusBarTimeY + spec.statusBarFontSize * 1.2);
+    const widgetRows = Math.min(chrome.widgets?.length ?? 0, 2);
+    const grid = androidGridGeom(w, h, statusH, 0, spec.dock.height, spec.dock.bottomOffset, chrome.gridCols ?? 4, chrome.gridRows ?? 5, widgetRows);
+    if (widgetRows > 0) {
+      const widgetTop = statusH + h * 0.03;
+      const widgets = (chrome.widgets ?? []).slice(0, 2);
+      drawAndroidWidgets(ctx, widgets, w, widgetTop, grid.widgetRowHeight, h, fg, font);
+    }
+    ctx.textAlign = "center";
+    ctx.fillStyle = fg;
+    if (grid.fits) {
+      const folders = chrome.folders ?? [];
+      const cellCount = grid.cols * grid.rows;
+      const folderCount = Math.min(folders.length, cellCount);
+      const apps = androidGridApps(chrome).slice(0, cellCount - folderCount);
+      const totalCells = apps.length + folderCount;
+      for (let i = 0; i < totalCells; i++) {
+        const { cx, cy } = grid.center(i);
+        if (i < apps.length) {
+          drawHomeGridCell(ctx, apps[i]!, null, cx, cy, grid, fg, font, true);
+        } else {
+          drawHomeGridCell(ctx, null, folders[i - apps.length]!, cx, cy, grid, fg, font, true);
+        }
+      }
+    }
+
+    // Page dots above the dock.
+    const dockHPx = h * spec.dock.height;
+    const dockTop = h - dockHPx - h * spec.dock.bottomOffset;
+    const dotR = h * 0.0045;
+    const dotPitch = dotR * 2 + w * 0.02;
+    const dotsY = dockTop - h * 0.02;
+    for (let k = -1; k <= 1; k++) {
+      ctx.globalAlpha = k === 0 ? 1 : 0.4;
+      ctx.beginPath();
+      ctx.arc(w / 2 + k * dotPitch, dotsY, dotR, 0, Math.PI * 2);
+      ctx.fillStyle = fg;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // iOS dock: rounded rect with colored app icons (no labels, like the OS).
     const dockW = w * 0.94;
-    const dockH = h * spec.dock.height;
+    const dockH = dockHPx;
     const dockX = (w - dockW) / 2;
-    const dockY = h - dockH - h * spec.dock.bottomOffset;
+    const dockY = dockTop;
     roundRect(ctx, dockX, dockY, dockW, dockH, dockH * 0.4);
     ctx.fillStyle = dockBackground;
     ctx.fill();
@@ -1927,23 +2067,11 @@ export function drawScreenOverlay(
       if (tile?.emoji) {
         ctx.textAlign = "center";
         ctx.textBaseline = "hanging";
+        ctx.fillStyle = "#ffffff";
         ctx.font = `${size * 0.72}px system emoji`;
         ctx.fillText(tile.emoji, iconX + size / 2, iconY + size * 0.15);
       }
     });
-    if (customIcons) {
-      const labelH = h * 0.02;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "hanging";
-      ctx.fillStyle = fg;
-      ctx.font = `500 ${labelH}px ${font}`;
-      customIcons.forEach((tile, i) => {
-        if (tile.label) {
-          const iconX = dockX + gap + i * (size + gap);
-          ctx.fillText(tile.label, iconX + size / 2, iconY + size + labelH * 0.35);
-        }
-      });
-    }
   }
 
   if (chrome.showStatusBar) {
@@ -2327,6 +2455,15 @@ export function drawScreenOverlay(
     ctx.fill();
   }
 
+  // Android gesture pill (Pixel navigation handle).
+  if (chrome.style === "home" && chrome.showHomeIndicator && os === "android") {
+    const gh = Math.max(2, h * 0.005);
+    const gw = w * 0.26;
+    roundRect(ctx, w / 2 - gw / 2, h - gh - h * 0.02, gw, gh, gh / 2);
+    ctx.fillStyle = indicator;
+    ctx.fill();
+  }
+
 
   ctx.restore();
 }
@@ -2594,6 +2731,110 @@ function drawAndroidGoogleGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: n
   ctx.beginPath();
   ctx.arc(cx, cy, r * 0.62, 0, Math.PI / 2);
   ctx.strokeStyle = "#fbbc05";
+  ctx.stroke();
+}
+
+/** Canvas twin of homeGridCellSvg: app tile (circle or squircle) + emoji. */
+function drawHomeGridCell(
+  ctx: CanvasRenderingContext2D,
+  app: { label: string; color: string; emoji?: string } | null,
+  folder: { label: string; color: string } | null,
+  cx: number,
+  cy: number,
+  geom: AndroidGridGeom,
+  fg: string,
+  font: string,
+  squircle: boolean
+): void {
+  if (folder) {
+    drawAndroidFolder(ctx, cx, cy, geom.iconSize, folder.color, folder.label, geom.labelSize, fg, font);
+    return;
+  }
+  const a = app!;
+  if (squircle) {
+    traceSuperellipse(ctx, cx - geom.iconSize / 2, cy - geom.iconSize / 2, geom.iconSize, geom.iconSize);
+  } else {
+    ctx.beginPath();
+    ctx.arc(cx, cy, geom.iconSize / 2, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = a.color;
+  ctx.fill();
+  if (a.emoji) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "hanging";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `${geom.iconSize * 0.78}px system emoji`;
+    ctx.fillText(a.emoji, cx, cy - geom.iconSize * 0.12);
+  }
+  ctx.fillStyle = fg;
+  ctx.font = `500 ${geom.labelSize}px ${font}`;
+  ctx.fillText(a.label || "App", cx, geom.labelY(cy));
+}
+
+/** Canvas twin of androidGlanceSvg: transparent date/weather rows. */
+function drawAndroidGlance(
+  ctx: CanvasRenderingContext2D,
+  widgets: Array<{ type: "clock" | "weather" }>,
+  w: number,
+  top: number,
+  rowH: number,
+  h: number,
+  fg: string,
+  fgDim: string,
+  font: string
+): void {
+  const x = w * 0.07;
+  ctx.textAlign = "start";
+  ctx.textBaseline = "hanging";
+  widgets.slice(0, 2).forEach((widget, i) => {
+    const y = top + i * rowH;
+    if (widget.type === "clock") {
+      ctx.fillStyle = fg;
+      ctx.font = `600 ${rowH * 0.42}px ${font}`;
+      ctx.fillText("9:41", x, y + rowH * 0.08);
+      ctx.fillStyle = fgDim;
+      ctx.font = `500 ${h * 0.018}px ${font}`;
+      ctx.fillText("Tuesday, Sep 2", x, y + rowH * 0.56);
+    } else {
+      ctx.fillStyle = fgDim;
+      ctx.font = `500 ${h * 0.018}px ${font}`;
+      ctx.fillText("San Francisco", x, y + rowH * 0.08);
+      ctx.fillStyle = fg;
+      ctx.font = `600 ${rowH * 0.42}px ${font}`;
+      ctx.fillText("72°", x, y + rowH * 0.34);
+    }
+  });
+}
+
+/** Canvas twin of searchMicSvg: capsule + cradle arc + stem + base. */
+function drawSearchMic(ctx: CanvasRenderingContext2D, cx: number, cy: number, m: number): void {
+  const c = "#5f6368";
+  ctx.fillStyle = c;
+  roundRect(ctx, cx - m * 0.09, cy - m * 0.21, m * 0.18, m * 0.3, m * 0.09);
+  ctx.fill();
+  ctx.strokeStyle = c;
+  ctx.lineWidth = m * 0.045;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(cx, cy - m * 0.02, m * 0.14, Math.PI * 0.15, Math.PI * 0.85);
+  ctx.stroke();
+  ctx.fillRect(cx - m * 0.0225, cy + m * 0.12, m * 0.045, m * 0.08);
+  ctx.fillRect(cx - m * 0.06, cy + m * 0.2 - m * 0.0225, m * 0.12, m * 0.045);
+}
+
+/** Canvas twin of searchLensSvg: ringed lens with a handle. */
+function drawSearchLens(ctx: CanvasRenderingContext2D, cx: number, cy: number, m: number): void {
+  const c = "#5f6368";
+  const r = m * 0.13;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.strokeStyle = c;
+  ctx.lineWidth = m * 0.05;
+  ctx.stroke();
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx + r * 0.7, cy + r * 0.7);
+  ctx.lineTo(cx + r * 1.5, cy + r * 1.5);
   ctx.stroke();
 }
 

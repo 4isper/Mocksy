@@ -100,8 +100,9 @@ describe("screenChromeElements", () => {
     const dockH = H * 0.112;
     const dockRx = Math.round(dockH * 0.4 * 10) / 10;
     expect(out).toContain(`rx="${dockRx}"`); // rounded rect, not a capsule
-    // Icons are superellipse squircles (paths closing with Z), not plain rects.
-    expect(out.match(/d="M [^"]+ Z"/g)).toHaveLength(4);
+    // Icons are superellipse squircles (paths closing with Z), not plain rects:
+    // 4 dock tiles + the 20 default app-grid tiles.
+    expect(out.match(/d="M [^"]+ Z"/g)).toHaveLength(24);
     // The squircle outline passes through the first icon's edge midpoints.
     expect(out).toContain("96.7 742.7"); // right-center of the first icon
     expect(out).toContain("67.5 713.5"); // top-center of the first icon
@@ -111,12 +112,42 @@ describe("screenChromeElements", () => {
 
   it("home style draws the dock icons instead of the clock", () => {
     const out = screenChromeElements(chrome({ style: "home" }), W, H, "t");
-    // only the status bar time remains
-    expect(out.match(/<text /g)).toHaveLength(1);
+    // Status bar time + app-grid labels, but no lock clock or date.
+    expect(out).toContain("9:41");
+    expect(out).toContain(">Phone</text>");
     for (const color of SCREEN_CHROME_DOCK_COLORS) {
       expect(out).toContain(`fill="${color}"`);
     }
     expect(out).not.toContain("Tuesday, August 4");
+  });
+
+  it("ios home renders an app grid with page dots above the dock", () => {
+    const out = screenChromeElements(chrome({ style: "home", os: "ios" }), W, H, "t", "iphone15");
+    // Grid tiles use the shared app list with labels...
+    expect(out).toContain(">Phone</text>");
+    expect(out).toContain(">Calendar</text>");
+    // ...and three page dots sit above the dock (middle one bright).
+    const dots = [...out.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="3.8" fill="#ffffff" opacity="([\d.]+)"\/>/g)];
+    expect(dots).toHaveLength(3);
+    expect(dots.map((m) => m[3])).toEqual(["0.4", "1", "0.4"]);
+    // Dock tiles carry no labels, like the real OS.
+    expect(out).not.toContain(">Mail</text>");
+  });
+
+  it("android home renders the glance bar, mic/lens actions and gesture pill", () => {
+    const out = screenChromeElements(
+      chrome({ style: "home", os: "android", widgets: [{ type: "clock" }] }),
+      W, H, "t", "pixel8pro"
+    );
+    // Transparent At a Glance rows instead of white cards (374.4-wide).
+    expect(out).toContain(">Tuesday, Sep 2</text>");
+    expect(out).not.toContain('width="374.4"');
+    // Mic + Lens actions at the right end of the search pill.
+    expect(out).toContain('stroke="#5f6368"');
+    // Gesture pill above the bottom edge (0.26w × 0.005h).
+    const pill = out.match(/<rect x="144.3" y="([\d.]+)" width="101.4" height="4.2" rx="2.1"/);
+    expect(pill).toBeTruthy();
+    expect(Number(pill![1])).toBeGreaterThan(H * 0.9);
   });
 
   it("statusBar style draws neither clock nor dock", () => {
@@ -259,23 +290,29 @@ describe("screenChromeElements", () => {
     }
   });
 
-  it("renders custom dock icons with emoji and labels on the home dock", () => {
+  it("renders custom dock icons with readable emoji and no labels", () => {
     const out = screenChromeElements(
       chrome({
         style: "home",
         dockIcons: [
           { label: "Mail", color: "#ff3b30", emoji: "✉️" },
-          { label: "Maps", color: "#34c759", emoji: "🗺️" }
+          { label: "Zap", color: "#34c759", emoji: "⚡" }
         ]
       }),
       W, H, "t"
     );
     expect(out).toContain('fill="#ff3b30"');
     expect(out).toContain('fill="#34c759"');
+    // Emoji glyphs carry an explicit white fill + emoji font stack so they
+    // survive monochrome fallback fonts instead of turning black.
     expect(out).toContain("✉️");
-    expect(out).toContain("🗺️");
-    expect(out).toContain("Mail");
-    expect(out).toContain("Maps");
+    expect(out).toContain("⚡");
+    expect(out).toMatch(/<text [^>]*fill="#ffffff"[^>]*>✉️<\/text>/);
+    expect(out).toContain("Apple Color Emoji");
+    // Dock tiles never render labels, like the real OS ("Zap" exists nowhere
+    // else; "Mail" must not match the grid's "Gmail" either).
+    expect(out).not.toContain(">Mail</text>");
+    expect(out).not.toContain(">Zap</text>");
   });
 
   it("skips empty dockIcons and falls back to the plain palette", () => {
@@ -488,6 +525,22 @@ describe("drawScreenChrome", () => {
       H
     );
     expect((c as unknown as { _calls: { fillRect: unknown[][] } })._calls.fillRect).toHaveLength(0);
+  });
+
+  it("paints the ios home grid, page dots and glance content", () => {
+    const c = ctx();
+    drawScreenChrome(
+      c as never,
+      chrome({ style: "home", os: "ios", widgets: [{ type: "clock" }] }),
+      0, 0, W, H, "iphone15"
+    );
+    const fillTexts = (c as unknown as { _calls: { fillText: unknown[][] } })._calls.fillText;
+    expect(fillTexts.some((args) => args[0] === "Phone")).toBe(true);
+    expect(fillTexts.some((args) => args[0] === "Tuesday, Sep 2")).toBe(true);
+    const arcs = (c as unknown as { arc: ReturnType<typeof vi.fn> }).arc;
+    // Wifi fan (3) + wifi dot (1) + 3 page dots (grid/dock tiles are
+    // squircles here, folders absent).
+    expect(arcs.mock.calls.length).toBe(7);
   });
 
   it("paints the Android home grid and dock circles with the search glyph", () => {

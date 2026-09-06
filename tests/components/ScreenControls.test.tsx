@@ -181,9 +181,9 @@ describe("ScreenControls", () => {
       />
     );
     openSections();
-    const label = screen.getByLabelText("editor.screenDockIconLabel 1");
-    fireEvent.change(label, { target: { value: "Camera" } });
-    expect(setScreenChrome).toHaveBeenLastCalledWith({ dockIcons: [{ label: "Camera", color: "#ff3b30", emoji: "✉️" }] });
+    const emoji = screen.getByLabelText("editor.screenDockIconEmoji 1");
+    fireEvent.change(emoji, { target: { value: "📷" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ dockIcons: [{ label: "Mail", color: "#ff3b30", emoji: "📷" }] });
   });
 
   it("applies a grid icon preset via the preset chips", () => {
