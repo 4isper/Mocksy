@@ -724,6 +724,64 @@ describe("exportSvg", () => {
     vi.useRealTimers();
   });
 
+  it("wires the layer depth cutout into the single-frame assembly", async () => {
+    const scene = sceneWith({
+      frame: "none",
+      backgroundMode: "transparent",
+      watermarkEnabled: false,
+      layers: [{ ...initialScene.layers[0]!, depthCutoutUrl: "data:image/png;base64,CUTOUT", depthEnabled: true }],
+      screen: {
+        ...initialScene.screen,
+        enabled: true,
+        style: "lock",
+        time: "10:10",
+        date: "Someday",
+        showNotifications: true,
+        notifications: [{ app: "Mbox", subtitle: "s", color: "#fff" }]
+      }
+    });
+    vi.stubGlobal("HTMLImageElement", class {});
+    vi.stubGlobal("HTMLVideoElement", class {});
+
+    const img = new (globalThis.HTMLImageElement as unknown as new () => HTMLImageElement)();
+    Object.assign(img, { src: MEDIA, complete: true, naturalWidth: 400, naturalHeight: 300 });
+
+    const node = {
+      clientWidth: 800,
+      clientHeight: 600,
+      querySelector: (selector: string) => {
+        if (selector.startsWith("[data-layer-media=")) return img;
+        if (selector === "[data-mockup-frame]") return null;
+        return null;
+      }
+    } as unknown as HTMLElement;
+
+    const link = { href: "", download: "", click: vi.fn() };
+    vi.stubGlobal("document", {
+      getElementById: () => node,
+      createElement: (tag: string) => (tag === "a" ? link : undefined)
+    });
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:mock");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+    vi.useFakeTimers();
+
+    await exportSvg(scene, "preview");
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]![0] as Blob;
+    const markup = await blob.text();
+    const dateIdx = markup.indexOf("Someday");
+    const cutIdx = markup.indexOf("data:image/png;base64,CUTOUT");
+    const appIdx = markup.indexOf("Mbox");
+    expect(dateIdx).toBeGreaterThan(-1);
+    expect(cutIdx).toBeGreaterThan(dateIdx);
+    expect(appIdx).toBeGreaterThan(cutIdx);
+
+    vi.useRealTimers();
+  });
+
   it("reports an error when the preview area is missing", async () => {
     const scene = sceneWith({ frame: "none" });
     vi.stubGlobal("document", { getElementById: () => null });

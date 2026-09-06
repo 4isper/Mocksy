@@ -216,6 +216,11 @@ function gridItemHtml(scene: EditorScene, tiltPrefix: string, item: GridItemOpti
   const chrome = css.screenChrome
     ? `<div class="chrome" style="${serializeCssProperties(css.screenChromeStyle)}">${css.screenChrome}</div>`
     : "";
+  // Depth subject between clock and chrome (mirrors the live preview).
+  const subject =
+    layer?.depthEnabled && layer.depthCutoutUrl
+      ? `<div class="subject" style="${serializeCssProperties(css.screenChromeStyle)}"><img src="${layer.depthCutoutUrl}" alt="" style="${mediaCss}"/></div>`
+      : "";
   const overlay = item.overlayHref ? `<img class="overlay" src="${item.overlayHref}" alt=""/>` : "";
   const browserChrome =
     css.browserChrome && css.browserChromeStyle
@@ -233,7 +238,7 @@ function gridItemHtml(scene: EditorScene, tiltPrefix: string, item: GridItemOpti
 
   return `<div class="frame-instance" style="${wrapperCss}">
 ${rotorOpen}<div data-mockup-frame style="${frameCss}">
-${media}${textLayer}${clock}${chrome}${glare}
+${media}${textLayer}${clock}${subject}${chrome}${glare}
 ${overlay}
 ${browserChrome}
 </div>${rotorClose}
@@ -418,6 +423,11 @@ export function buildHtmlSnippet(scene: EditorScene, opts: HtmlSnippetOptions, a
   const chrome = css.screenChrome
     ? `<div class="chrome" style="${serializeCssProperties(css.screenChromeStyle)}">${css.screenChrome}</div>`
     : "";
+  // Depth subject between clock and chrome (mirrors the live preview).
+  const subject =
+    activeLayer?.depthEnabled && activeLayer.depthCutoutUrl
+      ? `<div class="subject" style="${serializeCssProperties(css.screenChromeStyle)}"><img src="${activeLayer.depthCutoutUrl}" alt="" style="${mediaCss}"/></div>`
+      : "";
   const bg = css.backgroundImage ? `<div class="bg"></div>` : "";
   const watermark = watermarkHtml(scene, opts.watermarkHref);
 
@@ -513,7 +523,7 @@ ${defsSvg}
   <div class="frame">
     ${media}
     ${textLayer}
-    ${clock}${chrome}${glare}
+    ${clock}${subject}${chrome}${glare}
     ${overlay}
     ${browserChrome}
   </div>
