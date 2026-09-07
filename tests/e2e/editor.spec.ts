@@ -475,7 +475,10 @@ test("lock screen renders custom notification cards", async ({ page }) => {
   };
   await page.goto(`/en?scene=${encodeURIComponent(JSON.stringify(scene))}`);
   const frame = page.locator("[data-mockup-frame]").first();
-  const svg = frame.locator("svg").first();
+  // The depth-effect split renders TWO chrome SVGs (clock below the subject,
+  // overlay above); notifications live in the overlay layer, so match the
+  // last one (or any, when the split is absent in older builds).
+  const svg = frame.locator("svg").last();
   const text = (await svg.textContent()) ?? "";
   expect(text).toContain("Instagram");
   expect(text).toContain("Liked your post");
@@ -499,7 +502,9 @@ test("android home screen renders the app grid and Google search", async ({ page
   };
   await page.goto(`/en?scene=${encodeURIComponent(JSON.stringify(scene))}`);
   const frame = page.locator("[data-mockup-frame]").first();
-  const svg = frame.locator("svg").first();
+  // Two chrome SVGs after the depth split: search bar + grid live in the
+  // overlay layer, so match the last one.
+  const svg = frame.locator("svg").last();
   // Attributes and element tags live in the markup, not in textContent.
   const markup = (await svg.innerHTML()) ?? "";
   expect(markup).toContain("Search");

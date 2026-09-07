@@ -1998,7 +1998,7 @@ export function drawScreenOverlay(
         ctx.textAlign = "center";
         ctx.textBaseline = "hanging";
         ctx.fillStyle = "#ffffff";
-        ctx.font = `${dsize * 0.72}px system emoji`;
+        ctx.font = `${dsize * 0.72}px ${SCREEN_CHROME_EMOJI_FONT}`;
         ctx.fillText(tile.emoji, cx, diconY + dsize * 0.12);
       }
     });
@@ -2068,7 +2068,7 @@ export function drawScreenOverlay(
         ctx.textAlign = "center";
         ctx.textBaseline = "hanging";
         ctx.fillStyle = "#ffffff";
-        ctx.font = `${size * 0.72}px system emoji`;
+        ctx.font = `${size * 0.72}px ${SCREEN_CHROME_EMOJI_FONT}`;
         ctx.fillText(tile.emoji, iconX + size / 2, iconY + size * 0.15);
       }
     });
@@ -2372,7 +2372,7 @@ export function drawScreenOverlay(
     ctx.textAlign = "center";
     ctx.textBaseline = baseline;
     ctx.fillStyle = "#ffffff";
-    ctx.font = `600 ${artS * 0.52}px ${isMusic ? font : `system emoji, ${font}`}`;
+    ctx.font = `600 ${artS * 0.52}px ${SCREEN_CHROME_EMOJI_FONT}`;
     ctx.fillText(lockActivityArt(template), artX + artS / 2, artY + artS * 0.24);
     const titleX = artX + artS + npH * 0.13;
     const trackX = titleX;
@@ -2763,7 +2763,7 @@ function drawHomeGridCell(
     ctx.textAlign = "center";
     ctx.textBaseline = "hanging";
     ctx.fillStyle = "#ffffff";
-    ctx.font = `${geom.iconSize * 0.78}px system emoji`;
+    ctx.font = `${geom.iconSize * 0.78}px ${SCREEN_CHROME_EMOJI_FONT}`;
     ctx.fillText(a.emoji, cx, cy - geom.iconSize * 0.12);
   }
   ctx.fillStyle = fg;
