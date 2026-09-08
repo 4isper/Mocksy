@@ -158,6 +158,29 @@ describe("media persistence codec", () => {
     expect(removedAfter).toBe(1);
     expect(idb._store.has(key)).toBe(false);
   });
+
+  it("keeps blobs referenced by the persisted undo stack (historyStorage v2)", async () => {
+    const { sweepOrphanedMedia } = await import("@/lib/state/mediaPersistence");
+    const { HISTORY_STORAGE_KEY } = await import("@/lib/state/storageKeys");
+    // The undo stack references a blob no project scene carries anymore
+    // (the media was replaced across edits; undo must still work after a
+    // reload — the sweep must not collect it as an orphan).
+    const historyKey = "aa".repeat(16);
+    idb._store.set(historyKey, new Blob(["x"]));
+    const windowWithHistory = {
+      indexedDB: idb,
+      localStorage: {
+        getItem: (k: string) => (k === HISTORY_STORAGE_KEY ? `{"past":[{"layers":[{"mediaUrl":"@idb:${historyKey}"}]}],"future":[]}` : null),
+        setItem: () => undefined,
+        removeItem: () => undefined
+      }
+    };
+    Object.defineProperty(globalThis, "window", { configurable: true, value: windowWithHistory });
+
+    const removed = await sweepOrphanedMedia(null, () => "{}");
+    expect(removed).toBe(0);
+    expect(idb._store.has(historyKey)).toBe(true);
+  });
   it("does not mutate the caller's scenes while encoding", async () => {
     const { encodeProjectsState } = await import("@/lib/state/mediaPersistence");
     const big = makeBigDataUrl("m");

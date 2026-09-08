@@ -14,6 +14,7 @@ import {
 } from "@/lib/media/idbMediaStore";
 import { normalizeScene } from "@/lib/state/normalizeScene";
 import { nextProjectId } from "@/lib/state/ids";
+import { HISTORY_STORAGE_KEY } from "@/lib/state/storageKeys";
 
 /**
  * Persistence-layer codec that keeps large media out of localStorage: when a
@@ -240,7 +241,11 @@ export async function decodeProjectsState(raw: string | null): Promise<Persisted
  *  `readFreshRaw` re-snapshots the raw localStorage JSON at deletion time:
  *  a concurrent persist (share-link bootstrap, another tab) may offload new
  *  blobs while we await listMediaKeys — deleting against the stale load-time
- *  snapshot would strand those fresh placeholders with no blob behind them. */
+ *  snapshot would strand those fresh placeholders with no blob behind them.
+ *  The persisted undo stack (historyStorage) may also reference blobs that no
+ *  project scene carries anymore (media replaced across edits), so its raw
+ *  payload is scanned too — otherwise every reload would sweep those blobs
+ *  and undo-after-reload would lose its media. */
 export async function sweepOrphanedMedia(
   state: PersistedProjectsState | null,
   readFreshRaw?: () => string | null
@@ -255,7 +260,13 @@ export async function sweepOrphanedMedia(
     });
   if (state) for (const p of state.projects) collect(p.scene);
 
-  const keys = await listMediaKeys();
+  const scanRaw = (raw: string | null) => {
+    if (!raw) return;
+    // Textual scan is enough — placeholders are plain "@idb:<hex>" strings.
+    for (const match of raw.matchAll(/@idb:([0-9a-f]+)/g)) {
+      referenced.add(match[1]!);
+    }
+  };
   if (readFreshRaw) {
     let raw: string | null = null;
     try {
@@ -263,13 +274,16 @@ export async function sweepOrphanedMedia(
     } catch {
       raw = null;
     }
-    if (raw) {
-      // Textual scan is enough — placeholders are plain "@idb:<hex>" strings.
-      for (const match of raw.matchAll(/@idb:([0-9a-f]+)/g)) {
-        referenced.add(match[1]!);
-      }
+    scanRaw(raw);
+  }
+  if (typeof window !== "undefined") {
+    try {
+      scanRaw(window.localStorage.getItem(HISTORY_STORAGE_KEY));
+    } catch {
+      // Unreadable storage (private mode, disabled) — nothing to protect.
     }
   }
+  const keys = await listMediaKeys();
   // A persist may have written blobs to IndexedDB while the placeholders for
   // them aren't in localStorage yet — those keys are protected until the
   // caller reports the write landed.
