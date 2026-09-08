@@ -177,7 +177,9 @@ npm start
 | Format | Scale | Notes |
 |--------|-------|-------|
 | PNG | 1x, 2x, 4x | Pixel-for-pixel match with preview; copy to clipboard |
+| JPEG | 1x, 2x, 4x | Copy to clipboard |
 | WebP | 1x, 2x, 4x | Static WebP at ~half the PNG size |
+| AVIF | 1x, 2x, 4x | Modern raster format, smallest at equal quality |
 | SVG | — | Vector export: media, skins, annotations and watermark embedded as data URLs |
 | HTML | — | Self-contained live-CSS mockup for single-frame and multi-frame scenes alike |
 | MP4 | 1x, 2x, 4x | In-browser MediaRecorder + FFmpeg WebM→MP4 |
@@ -186,6 +188,7 @@ npm start
 | Animated WebP | 1x, 2x, 4x | FFmpeg libwebp_anim at 15fps — fraction of the MP4/GIF size |
 | PDF | 1x, 2x, 4x | Single-page vector PDF via jsPDF + svg2pdf (same geometry as the SVG export); raster fallback |
 | ZIP | — | Batch export: every frame instance of a multi-frame scene rendered as its own PNG |
+| ZIP video | — | Batch export: every frame instance of a multi-frame scene rendered as its own MP4/WebM |
 
 - Reusable export presets (format + scale/size) stored in localStorage
 - Platform size presets (App Store, Dribbble, X, Open Graph, Instagram, Story) — set the exact pixel size and switch the scene to the closest aspect ratio so nothing is letterboxed
@@ -247,7 +250,7 @@ components/editor/      52 React components
   AnnotationsPanel       Annotation CRUD and editor
   TemplatesPanel         Scene style preset gallery
   ProjectsPanel          Project CRUD
-   ExportDialog           PNG/WebP/SVG/HTML/PDF/MP4/WebM/GIF/Animated WebP/ZIP export modal
+   ExportDialog           PNG/JPEG/WebP/AVIF/SVG/HTML/PDF/MP4/WebM/GIF/Animated WebP/ZIP(+video) export modal
   ShortcutsDialog        Keyboard shortcuts cheat sheet
   VideoOptions           Video playback + trim + audio + quality
   VideoTrimControl       Dual-range trim slider
@@ -271,7 +274,7 @@ i18n/                   Locale request config + canonical locale list + generate
 lib/
   state/                 Zustand stores (scene, layers, projects, theme) + normalization + share URL + history persistence
   render/                Frame specs, CSS geometry, canvas drawing, tilt projection, video timeline
-  export/                PNG/WebP, SVG/HTML/PDF, MP4/WebM/GIF/WebP, batch ZIP, canvas rendering
+  export/                PNG/JPEG/WebP/AVIF, SVG/HTML/PDF, MP4/WebM/GIF/WebP, batch ZIP (images + video), canvas rendering
   commands/              Command-palette command factories per feature area
   media/                 File loading, demo image, palette extraction, AI background removal
   presets/               Background swatches, scene style presets

@@ -65,7 +65,7 @@ Free browser-based mockup editor (Next.js 16 + React 19 + TypeScript). Media is 
 ## State management
 
 - **`editorStore.ts`** — scene, layers, annotations, undo/redo (`pushHistory` with 100-entry limit, 400ms slider-drag coalescing). UI-only state (`exportScale`, `customExportSize`, `isMediaLoading`, `scenePalette`, `selectedAnnotationId`, `activeFrameInstanceId`, `videoCurrentTime`, `showGrid`, `gridDivisions`) lives **outside** `scene` so it doesn't pollute undo history or share URLs. Selecting a layer/annotation/frame instance is **not** undoable.
-- **`historyStorage.ts`** — persists the undo/redo stacks to localStorage (debounced, size-capped, quota-safe) so Ctrl+Z survives a reload. Wired up in `EditorShell`; in-memory history is unaffected when storage is full.
+- **`historyStorage.ts`** — persists the undo/redo stacks to localStorage (debounced, size-capped, quota-safe) so Ctrl+Z survives a reload. Large media is offloaded to IndexedDB as `@idb:` placeholders (deduped with project media); the sync inline path is kept as a fallback. Wired up in `EditorShell`; in-memory history is unaffected when storage is full.
 - **`projectsStore.ts`** — project CRUD, localStorage persistence.
 - **`themeStore.ts`** — light/dark/system theme with persisted preference.
 - Helpers in `lib/state/editorHelpers.ts`: `activeLayer`, `patchActive`, `pushHistory`, `makeAnnotation`, `makeDemoLayer`, `nextLayerId`, `activePosterTime`. ID generators are shared via `lib/state/ids.ts` (`nextLayerId`, `nextAnnotationId`, `nextFrameInstanceId`, `nextProjectId`) — don't reimplement them.
