@@ -522,7 +522,14 @@
       "flight": "Flight"
     },
     "screenNowPlayingMeta": "Details",
-    "screenNowPlayingProgress": "Progress"
+    "screenNowPlayingProgress": "Progress",
+    "screenLockHintPlaceholder": {
+      "android": "Swipe to unlock",
+      "ios": "Swipe up to open"
+    },
+    "screenNowPlayingTitlePlaceholder": "Midnight City",
+    "screenNowPlayingArtistPlaceholder": "M83",
+    "screenNowPlayingMetaPlaceholder": "Q3 · 4:32"
   },
   "frame": {
     "none": "Tiada",

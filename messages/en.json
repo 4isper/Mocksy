@@ -450,6 +450,10 @@
     "screenShowLockIcon": "Lock icon",
     "screenShowLockHint": "Swipe hint",
     "screenLockHintText": "Hint text",
+    "screenLockHintPlaceholder": {
+      "android": "Swipe to unlock",
+      "ios": "Swipe up to open"
+    },
     "screenNotificationStyle": "Notification style",
     "screenNotificationStyleName": {
       "cards": "Cards",
@@ -460,7 +464,9 @@
     "screenSectionNowPlaying": "Now Playing",
     "screenShowNowPlaying": "Media card",
     "screenNowPlayingTitle": "Track title",
+    "screenNowPlayingTitlePlaceholder": "Midnight City",
     "screenNowPlayingArtist": "Artist",
+    "screenNowPlayingArtistPlaceholder": "M83",
     "screenNowPlayingArtColor": "Artwork color",
     "screenNowPlayingTemplate": "Template",
     "screenNowPlayingTemplateName": {
@@ -470,6 +476,7 @@
       "flight": "Flight"
     },
     "screenNowPlayingMeta": "Details",
+    "screenNowPlayingMetaPlaceholder": "Q3 · 4:32",
     "screenNowPlayingProgress": "Progress",
     "screenShortcutLeft": "Left shortcut",
     "screenShortcutRight": "Right shortcut",

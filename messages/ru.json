@@ -450,6 +450,10 @@
     "screenShowLockIcon": "Значок замка",
     "screenShowLockHint": "Подсказка свайпа",
     "screenLockHintText": "Текст подсказки",
+    "screenLockHintPlaceholder": {
+      "android": "Смахните, чтобы разблокировать",
+      "ios": "Смахните, чтобы открыть"
+    },
     "screenNotificationStyle": "Вид уведомлений",
     "screenNotificationStyleName": {
       "cards": "Карточки",
@@ -460,7 +464,9 @@
     "screenSectionNowPlaying": "Сейчас играет",
     "screenShowNowPlaying": "Медиа-карточка",
     "screenNowPlayingTitle": "Название трека",
+    "screenNowPlayingTitlePlaceholder": "Midnight City",
     "screenNowPlayingArtist": "Исполнитель",
+    "screenNowPlayingArtistPlaceholder": "M83",
     "screenNowPlayingArtColor": "Цвет обложки",
     "screenNowPlayingTemplate": "Шаблон",
     "screenNowPlayingTemplateName": {
@@ -470,6 +476,7 @@
       "flight": "Рейс"
     },
     "screenNowPlayingMeta": "Детали",
+    "screenNowPlayingMetaPlaceholder": "Q3 · 4:32",
     "screenNowPlayingProgress": "Прогресс",
     "screenShortcutLeft": "Левый ярлык",
     "screenShortcutRight": "Правый ярлык",

@@ -651,7 +651,7 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
               <input
                 value={screen.lockHintText ?? ""}
                 disabled={!screen.enabled}
-                placeholder={resolvedOs === "android" ? "Swipe to unlock" : "Swipe up to open"}
+                placeholder={resolvedOs === "android" ? t("editor.screenLockHintPlaceholder.android") : t("editor.screenLockHintPlaceholder.ios")}
                 onChange={(e) => setScreenChrome({ lockHintText: e.target.value || null })}
               />
             </label>
@@ -686,7 +686,7 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
                 <input
                   value={screen.nowPlayingTitle ?? ""}
                   disabled={!screen.enabled}
-                  placeholder="Midnight City"
+                  placeholder={t("editor.screenNowPlayingTitlePlaceholder")}
                   onChange={(e) => setScreenChrome({ nowPlayingTitle: e.target.value || null })}
                 />
               </label>
@@ -695,7 +695,7 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
                 <input
                   value={screen.nowPlayingArtist ?? ""}
                   disabled={!screen.enabled}
-                  placeholder="M83"
+                  placeholder={t("editor.screenNowPlayingArtistPlaceholder")}
                   onChange={(e) => setScreenChrome({ nowPlayingArtist: e.target.value || null })}
                 />
               </label>
@@ -717,7 +717,7 @@ export function ScreenControls({ screen, setScreenChrome, screenGlare, setScreen
                   <input
                     value={screen.nowPlayingMeta ?? ""}
                     disabled={!screen.enabled}
-                    placeholder="Q3 · 4:32"
+                    placeholder={t("editor.screenNowPlayingMetaPlaceholder")}
                     onChange={(e) => setScreenChrome({ nowPlayingMeta: e.target.value || null })}
                   />
                 </label>
