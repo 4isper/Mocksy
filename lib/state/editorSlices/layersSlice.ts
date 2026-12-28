@@ -22,6 +22,8 @@ export type LayersSlice = Pick<
   EditorStoreState,
   | "setMedia"
   | "setMediaOnLayer"
+  | "setDepthEnabled"
+  | "setDepthCutout"
   | "addLayer"
   | "addTextLayer"
   | "duplicateLayer"
@@ -111,7 +113,10 @@ export function createLayersSlice(set: EditorStoreSetter): LayersSlice {
                     mediaName,
                     videoDuration: 0,
                     videoTrimStart: 0,
-                    videoTrimEnd: 0
+                    videoTrimEnd: 0,
+                    // A new wallpaper invalidates the cached depth subject.
+                    depthCutoutUrl: null,
+                    depthEnabled: false
                   }
                 : l
             )
@@ -146,7 +151,10 @@ export function createLayersSlice(set: EditorStoreSetter): LayersSlice {
                 mediaName,
                 videoDuration: 0,
                 videoTrimStart: 0,
-                videoTrimEnd: 0
+                videoTrimEnd: 0,
+                // A new wallpaper invalidates the cached depth subject.
+                depthCutoutUrl: null,
+                depthEnabled: false
               }
             : l
         );
@@ -156,6 +164,26 @@ export function createLayersSlice(set: EditorStoreSetter): LayersSlice {
           isMediaLoading: mediaUrl != null,
           mediaLoadingLayerId: mediaUrl != null ? layerId : null
         };
+      }),
+    setDepthEnabled: (layerId, enabled) =>
+      set((s) => {
+        if (s.scene.layers.find((l) => l.id === layerId)?.locked === true) return {};
+        const exists = s.scene.layers.some((l) => l.id === layerId);
+        if (!exists) return {};
+        const layers = s.scene.layers.map((l) => (l.id === layerId ? { ...l, depthEnabled: enabled } : l));
+        return pushHistory(s, { ...s.scene, layers });
+      }),
+    setDepthCutout: (layerId, cutoutUrl) =>
+      set((s) => {
+        if (s.scene.layers.find((l) => l.id === layerId)?.locked === true) return {};
+        const exists = s.scene.layers.some((l) => l.id === layerId);
+        if (!exists) return {};
+        // Storing a cutout enables the effect; clearing one disables it, so
+        // generation lands as a single undo step.
+        const layers = s.scene.layers.map((l) =>
+          l.id === layerId ? { ...l, depthCutoutUrl: cutoutUrl, depthEnabled: cutoutUrl != null } : l
+        );
+        return pushHistory(s, { ...s.scene, layers });
       }),
     addLayer: (mediaUrl, mediaType, mediaName = null) =>
       set((s) => {

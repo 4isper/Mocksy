@@ -65,7 +65,7 @@ Free browser-based mockup editor (Next.js 16 + React 19 + TypeScript). Media is 
 ## State management
 
 - **`editorStore.ts`** — scene, layers, annotations, undo/redo (`pushHistory` with 100-entry limit, 400ms slider-drag coalescing). UI-only state (`exportScale`, `customExportSize`, `isMediaLoading`, `scenePalette`, `selectedAnnotationId`, `activeFrameInstanceId`, `videoCurrentTime`, `showGrid`, `gridDivisions`) lives **outside** `scene` so it doesn't pollute undo history or share URLs. Selecting a layer/annotation/frame instance is **not** undoable.
-- **`historyStorage.ts`** — persists the undo/redo stacks to localStorage (debounced, size-capped, quota-safe) so Ctrl+Z survives a reload. Wired up in `EditorShell`; in-memory history is unaffected when storage is full.
+- **`historyStorage.ts`** — persists the undo/redo stacks to localStorage (debounced, size-capped, quota-safe) so Ctrl+Z survives a reload. Large media is offloaded to IndexedDB as `@idb:` placeholders (deduped with project media); the sync inline path is kept as a fallback. Wired up in `EditorShell`; in-memory history is unaffected when storage is full.
 - **`projectsStore.ts`** — project CRUD, localStorage persistence.
 - **`themeStore.ts`** — light/dark/system theme with persisted preference.
 - Helpers in `lib/state/editorHelpers.ts`: `activeLayer`, `patchActive`, `pushHistory`, `makeAnnotation`, `makeDemoLayer`, `nextLayerId`, `activePosterTime`. ID generators are shared via `lib/state/ids.ts` (`nextLayerId`, `nextAnnotationId`, `nextFrameInstanceId`, `nextProjectId`) — don't reimplement them.
@@ -133,3 +133,21 @@ tests/e2e/        Playwright (editor, UX flows, visual regression, preview/expor
 
 - When adding a frame/styles/animation preset: update `frames.ts`, `normalizeScene.ts`, `mockupRenderer.ts`, `renderMockup.ts`, and the matching test file **in the same change**.
 - State shape changes: update `lib/types/editor.ts`, `editorStore.ts`, `normalizeScene.ts`, and add tests.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

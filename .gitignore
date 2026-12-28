@@ -6,11 +6,13 @@ test-results
 *.log
 dist
 .DS_Store
-tsconfig.tsbuildinfo
+*.tsbuildinfo
 .env
 .env.local
 .env.*.local
 .qwen/
+.workbuddy-ai/
+.vercel/
 .lighthouseci/
 public/test-photo.png
 

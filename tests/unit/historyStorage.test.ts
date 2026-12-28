@@ -5,12 +5,15 @@ import {
   initHistoryPersistence,
   persistHistory,
   readHistory,
+  readHistoryDecoded,
   restoreHistory,
   trimHistoryForStorage
 } from "@/lib/state/historyStorage";
 import type { EditorScene } from "@/lib/types/editor";
+import { createFakeIndexedDB, FakeFileReader, type FakeIdbHandle } from "./helpers/fakeIdb";
 
 const ORIGINAL_WINDOW = globalThis.window;
+const ORIGINAL_FILE_READER = globalThis.FileReader;
 
 function makeStorage() {
   const map = new Map<string, string>();
@@ -23,15 +26,16 @@ function makeStorage() {
   };
 }
 
-function stubWindow(storage: ReturnType<typeof makeStorage>) {
+function stubWindow(storage: ReturnType<typeof makeStorage>, extra: Record<string, unknown> = {}) {
   Object.defineProperty(globalThis, "window", {
     configurable: true,
-    value: { localStorage: storage, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    value: { localStorage: storage, addEventListener: vi.fn(), removeEventListener: vi.fn(), ...extra }
   });
 }
 
 function restoreRealWindow() {
   Object.defineProperty(globalThis, "window", { configurable: true, value: ORIGINAL_WINDOW });
+  globalThis.FileReader = ORIGINAL_FILE_READER;
 }
 
 /** A valid scene with a controllable-size media payload. */
@@ -85,10 +89,37 @@ describe("trimHistoryForStorage", () => {
   it("handles empty stacks", () => {
     expect(trimHistoryForStorage([], [], 1000)).toEqual({ past: [], future: [] });
   });
+
+  it("measures the payload byte-identically to JSON.stringify", () => {
+    const past = [scene("a"), scene("b")];
+    const future = [scene("c"), scene("d")];
+    // The budget equals the exact serialized size of the full payload: the
+    // trim must keep every snapshot (and not one fewer).
+    const budget = JSON.stringify({ past, future }).length;
+    expect(trimHistoryForStorage(past, future, budget)).toEqual({ past, future });
+    // One byte tighter must drop redo entries first (each snapshot is far
+    // larger than one byte), not the oldest undo snapshot.
+    const trimmed = trimHistoryForStorage(past, future, budget - 1);
+    expect(trimmed!.past).toEqual(past);
+    expect(trimmed!.future).toEqual([future[0]]);
+  });
 });
 
 describe("persistHistory / readHistory", () => {
   let storage: ReturnType<typeof makeStorage>;
+
+  /** The offload path awaits real async I/O (crypto hashing, fetch, IDB), so a
+   *  fixed number of microtask awaits isn't enough — poll until the write
+   *  lands (or the deadline passes for tests asserting no write). */
+  async function waitForHistoryWrite(maxMs = 500): Promise<string | undefined> {
+    const deadline = Date.now() + maxMs;
+    for (;;) {
+      const raw = storage.raw.get("mocksy-history");
+      if (raw !== undefined) return raw;
+      if (Date.now() > deadline) return undefined;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+  }
 
   beforeEach(() => {
     storage = makeStorage();
@@ -107,6 +138,91 @@ describe("persistHistory / readHistory", () => {
     const restored = readHistory();
     expect(restored?.past.map((s) => s.layers[0]?.mediaName)).toEqual(["scene-a", "scene-b"]);
     expect(restored?.future.map((s) => s.layers[0]?.mediaName)).toEqual(["scene-c"]);
+  });
+
+  it("stores a payload byte-identical to JSON.stringify({past, future})", () => {
+    const past = [scene("a")];
+    const future = [scene("c")];
+    persistHistory(past, future);
+    // persistHistory assembles the payload from pre-serialized snapshots; the
+    // written bytes must stay exactly what JSON.stringify would produce.
+    expect(storage.raw.get("mocksy-history")).toBe(JSON.stringify({ past, future }));
+  });
+
+  describe("media offload (v2)", () => {
+    let idb: FakeIdbHandle;
+
+    beforeEach(() => {
+      idb = createFakeIndexedDB();
+      globalThis.FileReader = FakeFileReader as unknown as typeof FileReader;
+      stubWindow(storage, { indexedDB: idb });
+    });
+
+    function bigScene(seed: string, kb = 96): EditorScene {
+      const bytes = new Uint8Array(kb * 1024).fill(seed.charCodeAt(0));
+      return {
+        ...scene(seed, 1),
+        layers: [
+          {
+            ...scene(seed, 1).layers[0]!,
+            mediaUrl: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`
+          }
+        ]
+      };
+    }
+
+    it("offloads large media so a media-heavy history survives a reload", async () => {
+      const bigA = bigScene("a");
+      const bigB = bigScene("b");
+      const bigC = bigScene("c");
+      persistHistory([bigA, bigB], [bigC]);
+
+      // The stored JSON carries placeholders, not megabytes of media…
+      const raw = (await waitForHistoryWrite())!;
+      expect(raw).toContain("@idb:");
+      expect(raw.length).toBeLessThan(bigA.layers[0]!.mediaUrl!.length);
+      // …and the blobs landed in IndexedDB (deduped per distinct media).
+      expect(idb._store.size).toBe(3);
+
+      // restoreHistory resolves placeholders back into data: URLs.
+      useEditorStore.setState({ past: [], future: [] });
+      await restoreHistory();
+      const state = useEditorStore.getState();
+      expect(state.past.map((s) => s.layers[0]?.mediaName)).toEqual(["scene-a", "scene-b"]);
+      expect(state.past[0]!.layers[0]!.mediaUrl).toBe(bigA.layers[0]!.mediaUrl);
+      expect(state.future[0]!.layers[0]!.mediaUrl).toBe(bigC.layers[0]!.mediaUrl);
+    });
+
+    it("degrades a missing blob to null media instead of a dead reference", async () => {
+      const big = bigScene("a");
+      persistHistory([big], []);
+      expect((await waitForHistoryWrite())!).toContain("@idb:");
+      // Simulate manual IndexedDB eviction between sessions.
+      idb._store.clear();
+
+      const decoded = await readHistoryDecoded();
+      expect(decoded?.past[0]?.layers[0]?.mediaUrl).toBeNull();
+      expect(decoded?.past[0]?.layers[0]?.mediaName).toBe("scene-a");
+    });
+
+    it("falls back to the inline write when IndexedDB is unavailable", async () => {
+      stubWindow(storage); // no indexedDB
+      const big = bigScene("a", 70); // > 64KB inline limit, fits the 1.5MB budget inline
+      persistHistory([big], []);
+      const raw = (await waitForHistoryWrite())!;
+      // Legacy v1 behavior preserved: inline payload, no placeholders.
+      expect(raw).not.toContain("@idb:");
+      expect(raw).toContain(big.layers[0]!.mediaUrl!.slice(0, 100));
+    });
+
+    it("skips the v2 write entirely when even one inline snapshot cannot fit", async () => {
+      stubWindow(storage); // no indexedDB
+      const huge = bigScene("huge", 2_000);
+      persistHistory([huge], []);
+      // Give the async fallback a real chance to (not) write.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(storage.raw.has("mocksy-history")).toBe(false);
+    });
   });
 
   it("returns null when nothing was stored", () => {
@@ -142,10 +258,10 @@ describe("persistHistory / readHistory", () => {
     expect(storage.raw.has("mocksy-history")).toBe(false);
   });
 
-  it("restoreHistory fills the store's undo stack", () => {
+  it("restoreHistory fills the store's undo stack", async () => {
     persistHistory([scene("a"), scene("b")], [scene("c")]);
     useEditorStore.setState({ past: [], future: [] });
-    restoreHistory();
+    await restoreHistory();
     const state = useEditorStore.getState();
     expect(state.past.map((s) => s.layers[0]?.mediaName)).toEqual(["scene-a", "scene-b"]);
     expect(state.future.map((s) => s.layers[0]?.mediaName)).toEqual(["scene-c"]);
@@ -163,7 +279,7 @@ describe("persistHistory / readHistory", () => {
     expect(readHistory()).toBeNull();
   });
 
-  it("initHistoryPersistence debounces writes on stack changes", () => {
+  it("initHistoryPersistence debounces writes on stack changes", async () => {
     vi.useFakeTimers();
     const dispose = initHistoryPersistence();
     try {
@@ -171,6 +287,9 @@ describe("persistHistory / readHistory", () => {
       useEditorStore.getState().setScene({ backgroundColor: "#112233" });
       expect(storage.raw.has("mocksy-history")).toBe(false);
       vi.advanceTimersByTime(600);
+      // The debounce fires the flush; let pending microtasks settle.
+      await Promise.resolve();
+      await Promise.resolve();
       const stored = JSON.parse(storage.raw.get("mocksy-history")!) as { past: EditorScene[] };
       expect(stored.past).toHaveLength(1);
       expect(stored.past[0]!.backgroundColor).toBe("#111827");
@@ -180,7 +299,7 @@ describe("persistHistory / readHistory", () => {
     }
   });
 
-  it("flushes the pending write on dispose and stops watching afterwards", () => {
+  it("flushes the pending write on dispose and stops watching afterwards", async () => {
     vi.useFakeTimers();
     const dispose = initHistoryPersistence();
     useEditorStore.setState({ past: [], future: [], scene: { ...initialScene } });
@@ -189,12 +308,16 @@ describe("persistHistory / readHistory", () => {
     // drop it — an SPA unmount would otherwise lose the latest undo steps and
     // the next mount would restore a stale stack.
     dispose();
+    await Promise.resolve();
+    await Promise.resolve();
     expect(storage.raw.has("mocksy-history")).toBe(true);
     const stored = JSON.parse(storage.raw.get("mocksy-history")!) as { past: EditorScene[] };
     expect(stored.past[0]!.backgroundColor).toBe("#111827");
     // After dispose, further stack changes are no longer persisted.
     useEditorStore.getState().setScene({ backgroundColor: "#223344" });
     vi.advanceTimersByTime(1000);
+    await Promise.resolve();
+    await Promise.resolve();
     const after = JSON.parse(storage.raw.get("mocksy-history")!) as { past: EditorScene[] };
     expect(after).toEqual(stored);
     vi.useRealTimers();

@@ -206,6 +206,57 @@ describe("buildSvgMarkup", () => {
     expect(normal).not.toContain("mix-blend-mode");
   });
 
+  it("sandwiches the depth subject between clock and overlay chrome", () => {
+    const scene = sceneWith({
+      frame: "none",
+      backgroundMode: "transparent",
+      screen: {
+        ...initialScene.screen,
+        enabled: true,
+        style: "lock",
+        time: "10:10",
+        date: "Someday",
+        showNotifications: true,
+        notifications: [{ app: "Mbox", subtitle: "s", color: "#fff" }]
+      }
+    });
+    const box = boxFor(scene);
+    const groups = [
+      {
+        box,
+        mediaHref: MEDIA,
+        mediaWidth: 400,
+        mediaHeight: 100,
+        isOverlay: false,
+        overlayInner: null,
+        depthHref: "data:image/png;base64,CUTOUT"
+      }
+    ];
+    const markup = buildSvgMarkup(scene, { width: 800, height: 600, backgroundHref: null, groups });
+    const dateIdx = markup.indexOf("Someday");
+    const cutIdx = markup.indexOf("data:image/png;base64,CUTOUT");
+    const appIdx = markup.indexOf("Mbox");
+    expect(dateIdx).toBeGreaterThan(-1);
+    expect(cutIdx).toBeGreaterThan(-1);
+    expect(appIdx).toBeGreaterThan(-1);
+    // Clock below the subject, overlay chrome above it.
+    expect(dateIdx).toBeLessThan(cutIdx);
+    expect(cutIdx).toBeLessThan(appIdx);
+  });
+
+  it("omits the subject image without a depth href", () => {
+    const scene = sceneWith({ frame: "none", backgroundMode: "transparent" });
+    const box = boxFor(scene);
+    const markup = buildSvgMarkup(scene, {
+      width: 800,
+      height: 600,
+      backgroundHref: null,
+      groups: [{ box, mediaHref: MEDIA, mediaWidth: 400, mediaHeight: 100, isOverlay: false, overlayInner: null }]
+    });
+    // Wallpaper only — a single <image> element.
+    expect(markup.match(/<image /g)).toHaveLength(1);
+  });
+
   it("embeds the screen chrome inside the screen clip when enabled", () => {
     const scene = sceneWith({ frame: "none", backgroundMode: "transparent", screen: { ...initialScene.screen, enabled: true } });
     const box = boxFor(scene);
@@ -669,6 +720,64 @@ describe("exportSvg", () => {
     expect(link.click).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(5000);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
+
+    vi.useRealTimers();
+  });
+
+  it("wires the layer depth cutout into the single-frame assembly", async () => {
+    const scene = sceneWith({
+      frame: "none",
+      backgroundMode: "transparent",
+      watermarkEnabled: false,
+      layers: [{ ...initialScene.layers[0]!, depthCutoutUrl: "data:image/png;base64,CUTOUT", depthEnabled: true }],
+      screen: {
+        ...initialScene.screen,
+        enabled: true,
+        style: "lock",
+        time: "10:10",
+        date: "Someday",
+        showNotifications: true,
+        notifications: [{ app: "Mbox", subtitle: "s", color: "#fff" }]
+      }
+    });
+    vi.stubGlobal("HTMLImageElement", class {});
+    vi.stubGlobal("HTMLVideoElement", class {});
+
+    const img = new (globalThis.HTMLImageElement as unknown as new () => HTMLImageElement)();
+    Object.assign(img, { src: MEDIA, complete: true, naturalWidth: 400, naturalHeight: 300 });
+
+    const node = {
+      clientWidth: 800,
+      clientHeight: 600,
+      querySelector: (selector: string) => {
+        if (selector.startsWith("[data-layer-media=")) return img;
+        if (selector === "[data-mockup-frame]") return null;
+        return null;
+      }
+    } as unknown as HTMLElement;
+
+    const link = { href: "", download: "", click: vi.fn() };
+    vi.stubGlobal("document", {
+      getElementById: () => node,
+      createElement: (tag: string) => (tag === "a" ? link : undefined)
+    });
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:mock");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+    vi.useFakeTimers();
+
+    await exportSvg(scene, "preview");
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]![0] as Blob;
+    const markup = await blob.text();
+    const dateIdx = markup.indexOf("Someday");
+    const cutIdx = markup.indexOf("data:image/png;base64,CUTOUT");
+    const appIdx = markup.indexOf("Mbox");
+    expect(dateIdx).toBeGreaterThan(-1);
+    expect(cutIdx).toBeGreaterThan(dateIdx);
+    expect(appIdx).toBeGreaterThan(cutIdx);
 
     vi.useRealTimers();
   });

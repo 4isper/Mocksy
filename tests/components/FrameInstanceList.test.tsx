@@ -270,4 +270,99 @@ describe("FrameInstanceList", () => {
     // f1 moved to where f2 was → f2, f1.
     expect(ordered).toEqual(["f2", "f1"]);
   });
+
+  it("ignores a self-drop and a drop without a drag source", () => {
+    const { reorderFrameInstances } = renderList();
+    const cards = screen.getAllByRole("button", { name: "editor.expand" });
+    // Drop with no prior dragStart: no reorder.
+    fireEvent.drop(cards[1]!);
+    expect(reorderFrameInstances).not.toHaveBeenCalled();
+    // Self-drop: no reorder either.
+    fireEvent.dragStart(cards[0]!);
+    fireEvent.dragOver(cards[0]!);
+    fireEvent.drop(cards[0]!);
+    expect(reorderFrameInstances).not.toHaveBeenCalled();
+  });
+
+  it("marks the card as drag-over while hovering", () => {
+    const { reorderFrameInstances } = renderList();
+    const cards = screen.getAllByRole("button", { name: "editor.expand" });
+    const f1Card = cards[0]!.closest(".frame-card") as HTMLElement;
+    const f2Card = cards[1]!.closest(".frame-card") as HTMLElement;
+    fireEvent.dragStart(f1Card);
+    fireEvent.dragOver(f2Card);
+    expect(f2Card.dataset.dragOver).toBe("true");
+    expect(f1Card.dataset.dragging).toBeUndefined();
+    fireEvent.dragEnd(f1Card);
+    expect(f2Card.dataset.dragOver).toBeUndefined();
+    void reorderFrameInstances;
+  });
+
+  it("reorders with Alt+ArrowUp and Alt+ArrowDown and ignores plain arrows", () => {
+    const { reorderFrameInstances } = renderList();
+    const cards = screen.getAllByRole("button", { name: "editor.expand" });
+    const f1Card = cards[0]!.closest(".frame-card") as HTMLElement;
+    const f2Card = cards[1]!.closest(".frame-card") as HTMLElement;
+    // Plain arrows are ignored.
+    fireEvent.keyDown(f2Card, { key: "ArrowUp" });
+    expect(reorderFrameInstances).not.toHaveBeenCalled();
+    fireEvent.keyDown(f2Card, { key: "ArrowUp", altKey: true });
+    let ordered = reorderFrameInstances.mock.calls[0]![0] as string[];
+    expect(ordered).toEqual(["f2", "f1"]);
+    fireEvent.keyDown(f1Card, { key: "ArrowDown", altKey: true });
+    ordered = reorderFrameInstances.mock.calls[1]![0] as string[];
+    expect(ordered).toEqual(["f2", "f1"]);
+  });
+
+  it("clamps Alt+arrow reorder at the ends", () => {
+    const { reorderFrameInstances } = renderList();
+    const cards = screen.getAllByRole("button", { name: "editor.expand" });
+    const f1Card = cards[0]!.closest(".frame-card") as HTMLElement;
+    const f2Card = cards[1]!.closest(".frame-card") as HTMLElement;
+    fireEvent.keyDown(f1Card, { key: "ArrowUp", altKey: true });
+    expect(reorderFrameInstances).not.toHaveBeenCalled();
+    fireEvent.keyDown(f2Card, { key: "ArrowDown", altKey: true });
+    expect(reorderFrameInstances).not.toHaveBeenCalled();
+  });
+
+  it("toggles selection with the checkbox", async () => {
+    const { toggleFrameSelected } = renderList(["f1"]);
+    const checkboxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(checkboxes[0]!.checked).toBe(true);
+    expect(checkboxes[1]!.checked).toBe(false);
+    await userEvent.click(checkboxes[1]!);
+    expect(toggleFrameSelected).toHaveBeenCalledWith("f2");
+  });
+
+  it("reorders by dragging the grip with a touch pointer", () => {
+    const { reorderFrameInstances } = renderList();
+    vi.spyOn(HTMLElement.prototype, "setPointerCapture").mockImplementation(() => {});
+    vi.spyOn(HTMLElement.prototype, "releasePointerCapture").mockImplementation(() => {});
+    vi.spyOn(HTMLElement.prototype, "hasPointerCapture").mockReturnValue(true);
+    const grips = document.querySelectorAll(".frame-grip");
+    const grip1 = grips[0] as HTMLElement;
+    const card2 = document.querySelector('[data-reorder-id="f2"]') as HTMLElement;
+    fireEvent.pointerDown(grip1, { pointerType: "touch", pointerId: 1, clientX: 10, clientY: 10 });
+    // Zero-height rects in happy-dom put any positive Y below the midpoint.
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(card2);
+    fireEvent.pointerMove(grip1, { pointerType: "touch", pointerId: 1, clientX: 10, clientY: 40 });
+    expect(reorderFrameInstances).toHaveBeenCalledWith(["f2", "f1"], true);
+    expect(card2.dataset.dragOver).toBe("true");
+    expect((document.querySelector('[data-reorder-id="f1"]') as HTMLElement).dataset.dragging).toBe("true");
+    fireEvent.pointerUp(grip1, { pointerType: "touch", pointerId: 1, clientX: 10, clientY: 40 });
+    expect(card2.dataset.dragOver).toBeUndefined();
+  });
+
+  it("shows a thumbnail for frames whose layer has media", () => {
+    renderList();
+    const img = document.querySelector(".frame-thumb img") as HTMLImageElement;
+    expect(img).not.toBeNull();
+    expect(img.src).toContain("data:image/png");
+  });
+
+  it("renders frame indices", () => {
+    renderList();
+    expect(screen.getAllByText(/^1$/)[0]).toBeInTheDocument();
+    expect(screen.getAllByText(/^2$/)[0]).toBeInTheDocument();
+  });
 });

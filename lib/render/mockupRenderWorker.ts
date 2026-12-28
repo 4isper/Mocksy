@@ -2,6 +2,7 @@
 
 import { renderMockupToCanvas } from "@/lib/render/renderMockup";
 import {
+  DEPTH_KEY_PREFIX,
   OVERLAY_KEY_PREFIX,
   isSvgMimeType,
   type RenderImageSlot,
@@ -62,10 +63,13 @@ self.onmessage = async (event: MessageEvent<RenderWorkerPayload>) => {
 
     const layerMedias = new Map<string, CanvasImageSource | null>();
     const frameOverlays = new Map<string, CanvasImageSource | null>();
+    const depthImages = new Map<string, CanvasImageSource | null>();
 
     for (const [key, bitmap] of bitmaps) {
       if (key.startsWith(OVERLAY_KEY_PREFIX)) {
         frameOverlays.set(key.slice(OVERLAY_KEY_PREFIX.length), bitmap);
+      } else if (key.startsWith(DEPTH_KEY_PREFIX)) {
+        depthImages.set(key.slice(DEPTH_KEY_PREFIX.length), bitmap);
       } else {
         layerMedias.set(key, bitmap);
       }
@@ -96,7 +100,8 @@ self.onmessage = async (event: MessageEvent<RenderWorkerPayload>) => {
       layerMedias.size > 0 ? layerMedias : undefined,
       frameOverlays.size > 0 ? frameOverlays : undefined,
       payload.activeLayerId,
-      watermarkImage
+      watermarkImage,
+      depthImages.size > 0 ? depthImages : undefined
     );
 
     const blob = await canvas.convertToBlob({ type: payload.mimeType });

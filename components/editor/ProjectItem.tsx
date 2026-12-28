@@ -50,6 +50,9 @@ export function ProjectItem({
   const t = useTranslations();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
+  // Visible inside the row's switch button, so it must be part of the
+  // accessible name (WCAG 2.5.3 / axe label-content-name-mismatch).
+  const updatedLabel = relativeTime(project.updatedAt);
 
   const toggleMenu = () => {
     if (menu) {
@@ -91,7 +94,7 @@ export function ProjectItem({
         role={editing ? undefined : "button"}
         tabIndex={editing ? -1 : 0}
         aria-pressed={editing ? undefined : active}
-        aria-label={editing ? undefined : project.name}
+        aria-label={editing ? undefined : `${project.name} ${updatedLabel}`}
         style={{ flex: 1, minWidth: 0, overflow: "hidden", fontSize: 12, cursor: editing ? "default" : "pointer" }}
         onClick={editing ? undefined : () => onSwitch(project.id)}
         onKeyDown={
@@ -133,7 +136,8 @@ export function ProjectItem({
             {project.name}
           </span>
         )}
-        <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{relativeTime(project.updatedAt)}</span>
+        {" "}
+        <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{updatedLabel}</span>
       </div>
       <button
         type="button"

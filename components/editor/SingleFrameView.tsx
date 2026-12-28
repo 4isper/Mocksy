@@ -104,6 +104,21 @@ export function SingleFrameView({
       <style dangerouslySetInnerHTML={{ __html: buildEntranceKeyframesStyle(scene.layers) }} />
       <FrameContent
         css={sceneCss}
+        subject={scene.layers
+          .filter((layer) => !layer.hidden && layer.depthEnabled && layer.depthCutoutUrl)
+          .map((layer) => (
+            // Same slot box and media geometry as the wallpaper, so the
+            // cutout (same aspect as its source) stays pixel-aligned with it.
+            <div key={`depth-${layer.id}`} style={{ ...sceneCss.mediaSlotStyle, pointerEvents: "none" }}>
+              <img
+                src={layer.depthCutoutUrl!}
+                alt=""
+                aria-hidden
+                draggable={false}
+                style={{ ...sceneCss.mediaStyle }}
+              />
+            </div>
+          ))}
         media={
           scene.layers
             .filter((layer) => !layer.hidden)

@@ -433,4 +433,65 @@ describe("drawFrameAndMedia screen chrome", () => {
     expect(ctx.translate).toHaveBeenCalledWith(box.innerX, box.innerY);
     expect(ctx.clip).toHaveBeenCalled();
   });
+
+  it("sandwiches the depth subject between clock and overlay chrome", () => {
+    const ctx = mockCtx();
+    const cutout = { width: 100, height: 100 };
+    const media = { width: 100, height: 100 };
+    const layer = mediaLayer({ id: "dl", depthEnabled: true, depthCutoutUrl: "data:image/png;base64,CUT" });
+    drawFrameAndMedia(
+      ctx,
+      scene({
+        screen: {
+          ...DEFAULT_SCREEN_CHROME,
+          enabled: true,
+          style: "lock",
+          time: "10:10",
+          date: "Someday",
+          showNotifications: true,
+          notifications: [{ app: "M", subtitle: "s", color: "#fff" }]
+        }
+      }),
+      getFrameSpec("iphone"),
+      layer,
+      box,
+      1,
+      1,
+      media as unknown as CanvasImageSource,
+      null,
+      undefined,
+      undefined,
+      new Map([["dl", cutout as unknown as CanvasImageSource]])
+    );
+    const fills = vi.mocked(ctx.fillText).mock.calls;
+    const draws = vi.mocked(ctx.drawImage).mock.calls;
+    // Subject image painted exactly once (wallpaper + subject, no more).
+    expect(draws.filter((args) => args[0] === cutout)).toHaveLength(1);
+    expect(draws.filter((args) => args[0] === media)).toHaveLength(1);
+    const textOrder = (text: string) =>
+      vi.mocked(ctx.fillText).mock.invocationCallOrder[fills.findIndex((args) => args[0] === text)]!;
+    const subjectOrder =
+      vi.mocked(ctx.drawImage).mock.invocationCallOrder[draws.findIndex((args) => args[0] === cutout)]!;
+    // Clock texts → subject → overlay texts.
+    expect(textOrder("Someday")).toBeLessThan(subjectOrder);
+    expect(subjectOrder).toBeLessThan(textOrder("M"));
+  });
+
+  it("skips the subject without a cached cutout image", () => {
+    const ctx = mockCtx();
+    const media = { width: 100, height: 100 };
+    const layer = mediaLayer({ id: "dl", depthEnabled: true, depthCutoutUrl: "data:image/png;base64,CUT" });
+    drawFrameAndMedia(
+      ctx,
+      scene({ screen: { ...DEFAULT_SCREEN_CHROME, enabled: true } }),
+      getFrameSpec("iphone"),
+      layer,
+      box,
+      1,
+      1,
+      media as unknown as CanvasImageSource,
+      null
+    );
+    expect(ctx.drawImage).toHaveBeenCalledTimes(1); // wallpaper only
+  });
 });

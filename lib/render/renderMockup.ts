@@ -31,7 +31,8 @@ function drawTiltedFrame(
   media: CanvasImageSource | null,
   overlay: CanvasImageSource | null,
   screen: ScreenChrome = scene.screen,
-  mediaStack?: MediaStackEntry[]
+  mediaStack?: MediaStackEntry[],
+  depthImages?: Map<string, CanvasImageSource | null>
 ) {
   const landscape = !!box.rotation && !!box.nativeRect;
   const native = box.nativeRect ?? { x: box.x, y: box.y, width: box.width, height: box.height };
@@ -59,7 +60,7 @@ function drawTiltedFrame(
     innerY: box.innerY - dy
   };
 
-  drawFrameAndMedia(octx, scene, spec, layer, localBox, dpiScale, zoom, media, overlay, screen, mediaStack);
+  drawFrameAndMedia(octx, scene, spec, layer, localBox, dpiScale, zoom, media, overlay, screen, mediaStack, depthImages);
 
   // Project the flat composite (device + shadow padding, native orientation),
   // then rotate the projected quad about the assembly center for landscape
@@ -154,7 +155,8 @@ export function renderMockupToCanvas(
   layerMedias?: Map<string, CanvasImageSource | null>,
   frameOverlays?: Map<string, CanvasImageSource | null>,
   activeLayerId: string | null = scene.activeLayerId,
-  watermarkImage?: CanvasImageSource | null
+  watermarkImage?: CanvasImageSource | null,
+  depthImages?: Map<string, CanvasImageSource | null>
 ) {
   const ctx = layerContext(canvas);
   if (!ctx) return;
@@ -213,7 +215,7 @@ export function renderMockupToCanvas(
       if (hasTilt(scene)) {
         // The tilt path handles orientation itself (native composite + rotated
         // quad) — no context rotation here or the tilt is applied twice.
-        drawTiltedFrame(target, scene, instSpec, layer, box, dpiScale, instZoom, frameMedia, overlay, inst.screen ?? scene.screen);
+        drawTiltedFrame(target, scene, instSpec, layer, box, dpiScale, instZoom, frameMedia, overlay, inst.screen ?? scene.screen, undefined, depthImages);
       } else {
         if (rotated) {
           target.save();
@@ -221,7 +223,7 @@ export function renderMockupToCanvas(
           target.rotate(box.rotation!);
           target.translate(-(box.x + box.width / 2), -(box.y + box.height / 2));
         }
-        drawFrameAndMedia(target, scene, instSpec, layer, drawBox, dpiScale, instZoom, frameMedia, overlay, inst.screen ?? scene.screen);
+        drawFrameAndMedia(target, scene, instSpec, layer, drawBox, dpiScale, instZoom, frameMedia, overlay, inst.screen ?? scene.screen, undefined, depthImages);
         if (rotated) target.restore();
       }
     };
@@ -277,9 +279,9 @@ export function renderMockupToCanvas(
       [box],
       (target) => {
         if (hasTilt(scene)) {
-          drawTiltedFrame(target, scene, spec, activeLayerForRender2 ?? scene.layers[0], box, dpiScale, actualZoom, media, frameOverlay ?? null, undefined, stack);
+          drawTiltedFrame(target, scene, spec, activeLayerForRender2 ?? scene.layers[0], box, dpiScale, actualZoom, media, frameOverlay ?? null, undefined, stack, depthImages);
         } else {
-          drawFrameAndMedia(target, scene, spec, activeLayerForRender2 ?? scene.layers[0], box, dpiScale, actualZoom, media, frameOverlay ?? null, undefined, stack);
+          drawFrameAndMedia(target, scene, spec, activeLayerForRender2 ?? scene.layers[0], box, dpiScale, actualZoom, media, frameOverlay ?? null, undefined, stack, depthImages);
         }
       },
       width,
@@ -288,9 +290,9 @@ export function renderMockupToCanvas(
   }
 
   if (hasTilt(scene)) {
-    drawTiltedFrame(ctx, scene, spec, activeLayerForRender2, box, dpiScale, actualZoom, media, frameOverlay ?? null, undefined, stack);
+    drawTiltedFrame(ctx, scene, spec, activeLayerForRender2, box, dpiScale, actualZoom, media, frameOverlay ?? null, undefined, stack, depthImages);
   } else {
-    drawFrameAndMedia(ctx, scene, spec, activeLayerForRender2, box, dpiScale, actualZoom, media, frameOverlay ?? null, undefined, stack);
+    drawFrameAndMedia(ctx, scene, spec, activeLayerForRender2, box, dpiScale, actualZoom, media, frameOverlay ?? null, undefined, stack, depthImages);
   }
 
   // Paint order matches the preview and SVG export: annotations first, the

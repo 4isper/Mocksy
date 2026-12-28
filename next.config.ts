@@ -33,6 +33,15 @@ function csp(): string {
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  turbopack: {
+    resolveAlias: {
+      // Vendored @ffmpeg/ffmpeg 0.12.15 with turbopackIgnore pragmas on its
+      // dynamic URLs: Turbopack (Next 16.4+) can't statically resolve the dead
+      // `new URL(classWorkerURL, …)` branch or `import(_coreURL)`. See
+      // lib/vendor/ffmpeg/README.md.
+      "@ffmpeg/ffmpeg": "./lib/vendor/ffmpeg/index.js"
+    }
+  },
   async headers() {
     return [
       {

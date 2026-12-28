@@ -95,6 +95,36 @@ describe("buildAnimationCss", () => {
 });
 
 describe("buildHtmlSnippet", () => {
+  it("sandwiches the depth subject between clock and chrome", () => {
+    const scene = sceneWith({
+      frame: "none",
+      layers: [{ ...layerWith(), depthCutoutUrl: "data:image/png;base64,CUTOUT", depthEnabled: true }],
+      screen: {
+        ...initialScene.screen,
+        enabled: true,
+        style: "lock",
+        time: "10:10",
+        date: "Someday",
+        showNotifications: true,
+        notifications: [{ app: "Mbox", subtitle: "s", color: "#fff" }]
+      }
+    });
+    const html = buildHtmlSnippet(scene, { mediaHref: MEDIA, mediaType: "image", backgroundHref: null, overlayHref: null });
+    const clockIdx = html.indexOf("chrome-clock");
+    const cutIdx = html.indexOf("data:image/png;base64,CUTOUT");
+    const chromeIdx = html.indexOf('class="chrome"');
+    const appIdx = html.indexOf("Mbox");
+    expect(clockIdx).toBeGreaterThan(-1);
+    expect(cutIdx).toBeGreaterThan(clockIdx);
+    expect(chromeIdx).toBeGreaterThan(cutIdx);
+    expect(appIdx).toBeGreaterThan(cutIdx);
+  });
+
+  it("omits the subject div without a depth cutout", () => {
+    const html = buildHtmlSnippet(sceneWith(), { mediaHref: MEDIA, mediaType: "image", backgroundHref: null, overlayHref: null });
+    expect(html).not.toContain('class="subject"');
+  });
+
   it("renders a full standalone document", () => {
     const scene = sceneWith();
     const html = buildHtmlSnippet(scene, { mediaHref: MEDIA, mediaType: "image", backgroundHref: null, overlayHref: null });
@@ -287,6 +317,35 @@ function instWith(overrides: Partial<FrameInstance> = {}): FrameInstance {
 
 describe("buildGridHtmlSnippet", () => {
   const MEDIA2 = "data:image/png;base64,BBBB";
+
+  it("sandwiches the depth subject between clock and chrome", () => {
+    const scene = sceneWith({
+      backgroundMode: "transparent",
+      watermarkEnabled: false,
+      layers: [{ ...layerWith(), id: "l1", depthCutoutUrl: "data:image/png;base64,CUTOUT", depthEnabled: true }],
+      activeLayerId: "l1",
+      frameInstances: [instWith({ id: "a", x: 0.5, layerId: "l1" })],
+      screen: {
+        ...initialScene.screen,
+        enabled: true,
+        style: "lock",
+        time: "10:10",
+        date: "Someday",
+        showNotifications: true,
+        notifications: [{ app: "Mbox", subtitle: "s", color: "#fff" }]
+      }
+    });
+    const html = buildGridHtmlSnippet(scene, [
+      { inst: scene.frameInstances[0]!, mediaHref: MEDIA, mediaType: "image", overlayHref: null }
+    ]);
+    const clockIdx = html.indexOf("chrome-clock");
+    const cutIdx = html.indexOf("data:image/png;base64,CUTOUT");
+    const chromeIdx = html.indexOf('class="chrome"');
+    expect(clockIdx).toBeGreaterThan(-1);
+    expect(cutIdx).toBeGreaterThan(clockIdx);
+    expect(chromeIdx).toBeGreaterThan(cutIdx);
+    expect(html.indexOf("Mbox")).toBeGreaterThan(cutIdx);
+  });
 
   it("renders one live frame-instance wrapper per item with preview geometry", () => {
     const scene = sceneWith({

@@ -128,7 +128,7 @@
       "filters": "яркость, контраст, насыщенность, размытие, чёрно-белый, сепия, удалить фон",
       "background": "цвет, градиент, изображение, паттерн, размытие, палитра, пресеты, прозрачный",
       "watermark": "водяной знак, текст, изображение, позиция, размер",
-      "screen": "рамка, строка состояния, домашний экран, экран блокировки, часы, уведомления, док, иконки дока, сетка приложений, папка, виджет, индикатор, блик, отражение, сброс, применить ко всем"
+      "screen": "рамка, строка состояния, домашний экран, экран блокировки, часы, вес, насыщенность, шрифт, компактные, уведомления, вид уведомлений, стопка, значки, количество, сейчас играет, трек, медиа-карточка, активность, спорт, доставка, рейс, шаблон, док, иконки дока, сетка приложений, папка, виджет, виджеты блокировки, ярлыки, замок, подсказка, стекло, затемнение, батарея, зарядка, погода, глубина, объект, индикатор, блик, отражение, сброс, применить ко всем"
     },
     "copiedToClipboard": "Скопировано в буфер обмена!",
     "copyToClipboard": "Скопировать PNG в буфер обмена",
@@ -382,6 +382,10 @@
     "screenThemeDark": "Тёмная",
     "screenThemeLight": "Светлая",
     "screenShowStatusBar": "Статус-бар",
+    "screenBatteryLevel": "Уровень заряда",
+    "screenShowBatteryPercentage": "Проценты заряда",
+    "screenBatteryCharging": "Зарядка",
+    "screenShowGlanceWeather": "Погода в дате",
     "screenShowClock": "Часы",
     "screenShowDate": "Дата",
     "screenShowNotifications": "Уведомления",
@@ -427,6 +431,76 @@
     "screenClockSize": "Размер часов",
     "screenClockPosition": "Положение часов",
     "screenClockColor": "Цвет часов",
+    "screenClockWeight": "Насыщенность часов",
+    "screenClockFont": "Шрифт часов",
+    "screenClockFontName": {
+      "system": "Системный",
+      "rounded": "Скруглённый",
+      "serif": "С засечками",
+      "mono": "Моно"
+    },
+    "screenClockLayout": "Компоновка часов",
+    "screenClockLayoutName": {
+      "large": "Крупные",
+      "compact": "Компактные"
+    },
+    "screenSectionLock": "Экран блокировки",
+    "screenLockDim": "Затемнение обоев",
+    "screenGlassOpacity": "Прозрачность стекла",
+    "screenShowLockIcon": "Значок замка",
+    "screenShowLockHint": "Подсказка свайпа",
+    "screenLockHintText": "Текст подсказки",
+    "screenLockHintPlaceholder": {
+      "android": "Смахните, чтобы разблокировать",
+      "ios": "Смахните, чтобы открыть"
+    },
+    "screenNotificationStyle": "Вид уведомлений",
+    "screenNotificationStyleName": {
+      "cards": "Карточки",
+      "stack": "Стопка",
+      "icons": "Значки",
+      "count": "Количество"
+    },
+    "screenSectionNowPlaying": "Сейчас играет",
+    "screenShowNowPlaying": "Медиа-карточка",
+    "screenNowPlayingTitle": "Название трека",
+    "screenNowPlayingTitlePlaceholder": "Midnight City",
+    "screenNowPlayingArtist": "Исполнитель",
+    "screenNowPlayingArtistPlaceholder": "M83",
+    "screenNowPlayingArtColor": "Цвет обложки",
+    "screenNowPlayingTemplate": "Шаблон",
+    "screenNowPlayingTemplateName": {
+      "music": "Музыка",
+      "sports": "Спорт",
+      "delivery": "Доставка",
+      "flight": "Рейс"
+    },
+    "screenNowPlayingMeta": "Детали",
+    "screenNowPlayingMetaPlaceholder": "Q3 · 4:32",
+    "screenNowPlayingProgress": "Прогресс",
+    "screenShortcutLeft": "Левый ярлык",
+    "screenShortcutRight": "Правый ярлык",
+    "screenLockShortcutName": {
+      "flashlight": "Фонарик",
+      "camera": "Камера",
+      "wallet": "Кошелёк",
+      "dnd": "Не беспокоить",
+      "none": "Нет"
+    },
+    "screenSectionDepth": "Эффект глубины",
+    "screenDepthEffect": "Эффект глубины",
+    "screenDepthHint": "Объект на фото окажется перед часами (слои изображений и видео)",
+    "screenDepthGenerating": "Создание… {progress}%",
+    "screenDepthNoSubject": "На этом фото нет чёткого объекта",
+    "screenDepthFailed": "Не удалось создать эффект глубины. Попробуйте другое фото.",
+    "screenSectionLockWidgets": "Виджеты блокировки",
+    "screenLockWidgetsHint": "Виджеты под часами",
+    "screenLockWidgetName": {
+      "weather": "Погода",
+      "battery": "Батарея",
+      "activity": "Активность",
+      "calendar": "Календарь"
+    },
     "screenDockBackground": "Фон дока",
     "screenDockColors": "Иконки дока",
     "screenScopeAll": "Применяется ко всем устройствам",

@@ -1,11 +1,18 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ScreenControls } from "@/components/editor/ScreenControls";
 import { DEFAULT_SCREEN_CHROME } from "@/lib/state/editorScene";
 import { GRID_ICON_PRESETS } from "@/lib/render/screenChrome";
+import { useEditorStore } from "@/lib/state/editorStore";
+import { DepthNoSubjectError, generateLayerDepthCutout } from "@/lib/media/depthCutout";
 import type { ScreenChrome } from "@/lib/types/editor";
+
+vi.mock("@/lib/media/depthCutout", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/media/depthCutout")>();
+  return { ...actual, generateLayerDepthCutout: vi.fn() };
+});
 
 afterEach(() => {
   cleanup();
@@ -35,7 +42,7 @@ describe("ScreenControls", () => {
   it("renders the master toggle and all sub-toggles", () => {
     render(<ScreenControls {...props} />);
     const toggles = screen.getAllByRole("checkbox");
-    expect(toggles).toHaveLength(10); // master + 7 flags + glare + floor reflection
+    expect(toggles).toHaveLength(12); // master + 9 flags + glare + floor reflection
   });
 
   it("collapses detail sections and expands them on demand", () => {
@@ -64,7 +71,7 @@ describe("ScreenControls", () => {
   it("toggles the screen glare via its own checkbox", async () => {
     const setScreenGlare = vi.fn();
     render(<ScreenControls {...props} screenGlare={true} setScreenGlare={setScreenGlare} />);
-    const glareToggle = screen.getAllByRole("checkbox")[8]!;
+    const glareToggle = screen.getByRole("checkbox", { name: "editor.screenGlare" });
     expect((glareToggle as HTMLInputElement).checked).toBe(true);
     await userEvent.click(glareToggle);
     expect(setScreenGlare).toHaveBeenCalledWith(false);
@@ -174,9 +181,9 @@ describe("ScreenControls", () => {
       />
     );
     openSections();
-    const label = screen.getByLabelText("editor.screenDockIconLabel 1");
-    fireEvent.change(label, { target: { value: "Camera" } });
-    expect(setScreenChrome).toHaveBeenLastCalledWith({ dockIcons: [{ label: "Camera", color: "#ff3b30", emoji: "✉️" }] });
+    const emoji = screen.getByLabelText("editor.screenDockIconEmoji 1");
+    fireEvent.change(emoji, { target: { value: "📷" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ dockIcons: [{ label: "Mail", color: "#ff3b30", emoji: "📷" }] });
   });
 
   it("applies a grid icon preset via the preset chips", () => {
@@ -241,16 +248,26 @@ describe("ScreenControls", () => {
 
   it("disables everything when the master toggle is off", () => {
     render(<ScreenControls {...props} screen={{ ...DEFAULT_SCREEN_CHROME, enabled: false }} />);
-    // master toggle stays interactive; all screen-chrome flags are disabled
-    const toggles = screen.getAllByRole("checkbox");
-    expect(toggles[0]).not.toBeDisabled();
-    // The 7 screen-chrome flags disable with the master; glare and floor
+    // master toggle stays interactive; all screen-chrome flags are disabled.
+    // Queried by name: earlier tests may leave collapsible sections open,
+    // which shifts positional indices.
+    expect(screen.getByRole("checkbox", { name: "editor.screen" })).not.toBeDisabled();
+    // The 8 screen-chrome flags disable with the master; glare and floor
     // reflection are independent effects and stay interactive.
-    for (const el of toggles.slice(1, 8)) {
-      expect(el).toBeDisabled();
+    for (const name of [
+      "editor.screenShowStatusBar",
+      "editor.screenShowClock",
+      "editor.screenShowDate",
+      "editor.screenShowNotifications",
+      "editor.screenShowLockShortcuts",
+      "editor.screenShowDock",
+      "editor.screenShowHomeIndicator",
+      "editor.screenShowBatteryPercentage"
+    ]) {
+      expect(screen.getByRole("checkbox", { name })).toBeDisabled();
     }
-    expect(toggles[8]).not.toBeDisabled(); // glare
-    expect(toggles[9]).not.toBeDisabled(); // floor reflection
+    expect(screen.getByRole("checkbox", { name: "editor.screenGlare" })).not.toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "editor.floorReflection" })).not.toBeDisabled();
     for (const el of screen.getAllByRole("group").flatMap((g) => Array.from(g.querySelectorAll("button")))) {
       expect(el).toBeDisabled();
     }
@@ -268,7 +285,7 @@ describe("ScreenControls", () => {
   it("toggles the floor reflection via its own checkbox", async () => {
     const setFloorReflection = vi.fn();
     render(<ScreenControls {...props} floorReflection={true} setFloorReflection={setFloorReflection} />);
-    const floorToggle = screen.getAllByRole("checkbox")[9]!;
+    const floorToggle = screen.getByRole("checkbox", { name: "editor.floorReflection" });
     expect((floorToggle as HTMLInputElement).checked).toBe(true);
     await userEvent.click(floorToggle);
     expect(setFloorReflection).toHaveBeenCalledWith(false);
@@ -306,14 +323,20 @@ describe("ScreenControls", () => {
   it("shows clock-specific controls only in lock style", () => {
     render(<ScreenControls {...props} screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, style: "lock" }} />);
     openSections();
-    // Clock size and position sliders appear
-    expect(screen.getAllByRole("slider")).toHaveLength(2);
+    // Clock size, position, weight, dim, glass and battery sliders appear
+    expect(screen.getAllByRole("slider")).toHaveLength(6);
+    expect(screen.getByLabelText("editor.screenClockSize")).toBeInstanceOf(HTMLInputElement);
+    expect(screen.getByLabelText("editor.screenClockWeight")).toBeInstanceOf(HTMLInputElement);
+    expect(screen.getByLabelText("editor.screenLockDim")).toBeInstanceOf(HTMLInputElement);
+    expect(screen.getByLabelText("editor.screenGlassOpacity")).toBeInstanceOf(HTMLInputElement);
+    expect(screen.getByLabelText("editor.screenBatteryLevel")).toBeInstanceOf(HTMLInputElement);
 
     cleanup();
     render(<ScreenControls {...props} screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, style: "home" }} />);
     openSections();
-    // Lock sliders are replaced by the 2 grid-dimension sliders in home mode.
-    expect(screen.queryAllByRole("slider")).toHaveLength(2);
+    // Lock sliders are replaced by the 2 grid-dimension sliders in home mode
+    // (plus the always-visible battery slider).
+    expect(screen.queryAllByRole("slider")).toHaveLength(3);
     expect(screen.getByLabelText("editor.screenGridCols")).toBeInstanceOf(HTMLInputElement);
     expect(screen.getByLabelText("editor.screenGridRows")).toBeInstanceOf(HTMLInputElement);
   });
@@ -346,9 +369,32 @@ describe("ScreenControls", () => {
     await userEvent.click(screen.getByText("editor.screenResetAll"));
     expect(setScreenChrome).toHaveBeenCalledWith({
       notifications: null,
+      batteryLevel: null,
+      showBatteryPercentage: false,
+      batteryCharging: false,
+      showGlanceWeather: false,
+      nowPlayingTemplate: null,
+      nowPlayingMeta: null,
+      nowPlayingProgress: null,
       clockColor: null,
       clockSizeFactor: null,
       clockYFactor: null,
+      clockWeight: null,
+      clockFont: null,
+      clockLayout: null,
+      glassOpacity: null,
+      lockDim: null,
+      notificationStyle: null,
+      showNowPlaying: false,
+      nowPlayingTitle: null,
+      nowPlayingArtist: null,
+      nowPlayingArtColor: null,
+      showLockHint: false,
+      lockHintText: null,
+      showLockIcon: false,
+      lockShortcutLeft: null,
+      lockShortcutRight: null,
+      lockWidgets: null,
       dockBackground: null,
       dockColors: null,
       dockIcons: null,
@@ -367,6 +413,219 @@ describe("ScreenControls", () => {
     const customized = { ...DEFAULT_SCREEN_CHROME, enabled: true, style: "home" as const, dockColors: ["#aabbcc", "#112233", "#ffffff", "#000000"] };
     render(<ScreenControls {...props} setScreenChrome={setScreenChrome} screen={customized} />);
     expect(screen.getByText("editor.screenResetAll")).toBeInTheDocument();
+  });
+
+  it("edits the lock clock weight, font and layout", async () => {
+    const setScreenChrome = vi.fn();
+    render(<ScreenControls {...props} setScreenChrome={setScreenChrome} />);
+    openSections();
+    fireEvent.change(screen.getByLabelText("editor.screenClockWeight"), { target: { value: "700" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ clockWeight: 700 });
+    await userEvent.click(screen.getByText("editor.screenClockFontName.serif"));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ clockFont: "serif" });
+    await userEvent.click(screen.getByText("editor.screenClockLayoutName.compact"));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ clockLayout: "compact" });
+  });
+
+  it("adjusts the lock dim and glass sliders", () => {
+    const setScreenChrome = vi.fn();
+    render(<ScreenControls {...props} setScreenChrome={setScreenChrome} />);
+    openSections();
+    fireEvent.change(screen.getByLabelText("editor.screenLockDim"), { target: { value: "0.4" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ lockDim: 0.4 });
+    fireEvent.change(screen.getByLabelText("editor.screenGlassOpacity"), { target: { value: "0.9" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ glassOpacity: 0.9 });
+  });
+
+  it("toggles the lock icon and edits the hint text", async () => {
+    const setScreenChrome = vi.fn();
+    const { rerender } = render(<ScreenControls {...props} setScreenChrome={setScreenChrome} />);
+    openSections();
+    await userEvent.click(screen.getByRole("checkbox", { name: "editor.screenShowLockIcon" }));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ showLockIcon: true });
+    await userEvent.click(screen.getByRole("checkbox", { name: "editor.screenShowLockHint" }));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ showLockHint: true });
+    rerender(
+      <ScreenControls
+        {...props}
+        setScreenChrome={setScreenChrome}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, showLockHint: true }}
+      />
+    );
+    fireEvent.change(screen.getByLabelText("editor.screenLockHintText"), { target: { value: "Hold to edit" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ lockHintText: "Hold to edit" });
+  });
+
+  it("switches the notification arrangement style", async () => {
+    const setScreenChrome = vi.fn();
+    render(
+      <ScreenControls
+        {...props}
+        setScreenChrome={setScreenChrome}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, showNotifications: true }}
+      />
+    );
+    openSections();
+    await userEvent.click(screen.getByText("editor.screenNotificationStyleName.stack"));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ notificationStyle: "stack" });
+    await userEvent.click(screen.getByText("editor.screenNotificationStyleName.icons"));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ notificationStyle: "icons" });
+  });
+
+  it("customizes the corner shortcuts via the selects", () => {
+    const setScreenChrome = vi.fn();
+    render(<ScreenControls {...props} setScreenChrome={setScreenChrome} />);
+    fireEvent.change(screen.getByLabelText("editor.screenShortcutLeft"), { target: { value: "wallet" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ lockShortcutLeft: "wallet" });
+    fireEvent.change(screen.getByLabelText("editor.screenShortcutRight"), { target: { value: "none" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ lockShortcutRight: "none" });
+  });
+
+  it("edits the now playing card", () => {
+    const setScreenChrome = vi.fn();
+    render(
+      <ScreenControls
+        {...props}
+        setScreenChrome={setScreenChrome}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, showNowPlaying: true }}
+      />
+    );
+    openSections();
+    fireEvent.change(screen.getByLabelText("editor.screenNowPlayingTitle"), { target: { value: "Test Track" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ nowPlayingTitle: "Test Track" });
+    fireEvent.change(screen.getByLabelText("editor.screenNowPlayingArtist"), { target: { value: "Tester" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ nowPlayingArtist: "Tester" });
+  });
+
+  it("toggles lock widgets up to three", () => {
+    const setScreenChrome = vi.fn();
+    render(<ScreenControls {...props} setScreenChrome={setScreenChrome} />);
+    openSections();
+    fireEvent.click(screen.getByText("editor.screenLockWidgetName.weather"));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ lockWidgets: [{ type: "weather" }] });
+  });
+
+  it("surfaces the reset-all button for modern lock customizations", () => {
+    render(
+      <ScreenControls
+        {...props}
+        setScreenChrome={vi.fn()}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, showNowPlaying: true }}
+      />
+    );
+    expect(screen.getByText("editor.screenResetAll")).toBeInTheDocument();
+    cleanup();
+    render(
+      <ScreenControls
+        {...props}
+        setScreenChrome={vi.fn()}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, lockWidgets: [{ type: "battery" }] }}
+      />
+    );
+    expect(screen.getByText("editor.screenResetAll")).toBeInTheDocument();
+  });
+
+  it("edits the battery level and percentage toggle", () => {
+    const setScreenChrome = vi.fn();
+    render(<ScreenControls {...props} setScreenChrome={setScreenChrome} />);
+    fireEvent.change(screen.getByLabelText("editor.screenBatteryLevel"), { target: { value: "82" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ batteryLevel: 82 });
+    fireEvent.click(screen.getByRole("checkbox", { name: "editor.screenShowBatteryPercentage" }));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ showBatteryPercentage: true });
+  });
+
+  it("surfaces the reset-all button for battery customizations", () => {
+    render(
+      <ScreenControls
+        {...props}
+        setScreenChrome={vi.fn()}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, batteryLevel: 20 }}
+      />
+    );
+    expect(screen.getByText("editor.screenResetAll")).toBeInTheDocument();
+  });
+
+  it("switches to the count style and toggles charging", async () => {
+    const setScreenChrome = vi.fn();
+    render(
+      <ScreenControls
+        {...props}
+        setScreenChrome={setScreenChrome}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, showNotifications: true }}
+      />
+    );
+    openSections();
+    await userEvent.click(screen.getByText("editor.screenNotificationStyleName.count"));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ notificationStyle: "count" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "editor.screenBatteryCharging" }));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ batteryCharging: true });
+  });
+
+  it("switches activity template and edits meta and progress", async () => {
+    const setScreenChrome = vi.fn();
+    render(
+      <ScreenControls
+        {...props}
+        setScreenChrome={setScreenChrome}
+        screen={{ ...DEFAULT_SCREEN_CHROME, enabled: true, showNowPlaying: true, nowPlayingTemplate: "sports" }}
+      />
+    );
+    openSections();
+    await userEvent.click(screen.getByText("editor.screenNowPlayingTemplateName.delivery"));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ nowPlayingTemplate: "delivery" });
+    fireEvent.change(screen.getByLabelText("editor.screenNowPlayingMeta"), { target: { value: "Q3 4:32" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ nowPlayingMeta: "Q3 4:32" });
+    fireEvent.change(screen.getByLabelText("editor.screenNowPlayingProgress"), { target: { value: "75" } });
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ nowPlayingProgress: 0.75 });
+  });
+
+  it("toggles the glance weather on android lock screens", async () => {
+    const setScreenChrome = vi.fn();
+    render(<ScreenControls {...props} setScreenChrome={setScreenChrome} resolvedOs="android" />);
+    openSections();
+    await userEvent.click(screen.getByRole("checkbox", { name: "editor.screenShowGlanceWeather" }));
+    expect(setScreenChrome).toHaveBeenLastCalledWith({ showGlanceWeather: true });
+  });
+
+  it("toggles depth instantly when a cutout is cached", async () => {
+    const id = useEditorStore.getState().scene.layers[0]!.id;
+    useEditorStore.getState().setDepthCutout(id, null);
+    useEditorStore.getState().setDepthCutout(id, "data:image/png;base64,CUT");
+    render(<ScreenControls {...props} setScreenChrome={vi.fn()} />);
+    openSections();
+    const toggle = screen.getByRole("checkbox", { name: "editor.screenDepthEffect" });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(toggle);
+    expect(useEditorStore.getState().scene.layers[0]!.depthEnabled).toBe(false);
+    // Cutout cache survives the toggle-off.
+    expect(useEditorStore.getState().scene.layers[0]!.depthCutoutUrl).toBe("data:image/png;base64,CUT");
+    useEditorStore.getState().setDepthCutout(id, null);
+  });
+
+  it("generates a cutout on first enable", async () => {
+    const id = useEditorStore.getState().scene.layers[0]!.id;
+    useEditorStore.getState().setDepthCutout(id, null);
+    vi.mocked(generateLayerDepthCutout).mockResolvedValue("data:image/png;base64,NEW");
+    render(<ScreenControls {...props} setScreenChrome={vi.fn()} />);
+    openSections();
+    await userEvent.click(screen.getByRole("checkbox", { name: "editor.screenDepthEffect" }));
+    await waitFor(() =>
+      expect(useEditorStore.getState().scene.layers[0]!.depthCutoutUrl).toBe("data:image/png;base64,NEW")
+    );
+    expect(useEditorStore.getState().scene.layers[0]!.depthEnabled).toBe(true);
+    expect(useEditorStore.getState().isGeneratingDepth).toBe(false);
+    useEditorStore.getState().setDepthCutout(id, null);
+  });
+
+  it("surfaces a dedicated error when no subject is found", async () => {
+    const id = useEditorStore.getState().scene.layers[0]!.id;
+    useEditorStore.getState().setDepthCutout(id, null);
+    vi.mocked(generateLayerDepthCutout).mockRejectedValue(new DepthNoSubjectError());
+    render(<ScreenControls {...props} setScreenChrome={vi.fn()} />);
+    openSections();
+    await userEvent.click(screen.getByRole("checkbox", { name: "editor.screenDepthEffect" }));
+    await waitFor(() => expect(useEditorStore.getState().mediaUploadError).toBe("editor.screenDepthNoSubject"));
+    useEditorStore.getState().setMediaUploadError(null);
   });
 });
 

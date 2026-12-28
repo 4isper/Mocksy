@@ -172,24 +172,14 @@ export function EditorShell() {
   useClipboardPaste();
 
   useEffect(() => {
-    // Preload the FFmpeg encoder in the background so the first video/GIF
-    // export doesn't block on the 32MB WASM download + worker boot. Gated on
-    // the first user interaction: keeps the initial page load light (and the
-    // Lighthouse byte-weight audit clean) for visitors who never export video.
-    const arm = () => {
-      if ("requestIdleCallback" in window) {
-        window.requestIdleCallback(() => warmUpFfmpeg(), { timeout: 5000 });
-      } else {
-        setTimeout(warmUpFfmpeg, 1000);
-      }
-    };
-    window.addEventListener("pointerdown", arm, { once: true });
-    window.addEventListener("keydown", arm, { once: true });
-    return () => {
-      window.removeEventListener("pointerdown", arm);
-      window.removeEventListener("keydown", arm);
-    };
-  }, []);
+    // Warm the FFmpeg encoder only once export intent is shown (the export
+    // dialog opens): the 32MB WASM download must not be paid — not even in
+    // idle time — by visitors who never export video. The export flow itself
+    // lazy-loads on demand, and getFfmpegInstance shares the in-flight load,
+    // so warming here just lets the download race the user's format choice.
+    if (!exportOpen) return;
+    warmUpFfmpeg();
+  }, [exportOpen]);
 
   useEffect(() => {
     // Bootstrap from projects (URL share, localStorage, or a fresh demo).
@@ -227,7 +217,9 @@ export function EditorShell() {
             useEditorStore.getState().clearHistory();
             clearPersistedHistory();
           } else {
-            restoreHistory();
+            // Async: media placeholders resolve from IndexedDB a moment after
+            // the editor is already usable.
+            void restoreHistory();
           }
           historyCleanupRef.current = initHistoryPersistence();
         })

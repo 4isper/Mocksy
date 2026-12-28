@@ -28,6 +28,13 @@ function setAnnotations(annotations: Annotation[]) {
   }));
 }
 
+/** Renders the editor bound to the store so component updates follow store
+ *  writes (the plain prop stays a stale snapshot across interactions). */
+function StoreAnnotationEditor({ id }: { id: string }) {
+  const annotation = useEditorStore((s) => s.scene.annotations.find((a) => a.id === id))!;
+  return <AnnotationEditor annotation={annotation} />;
+}
+
 afterEach(() => {
   cleanup();
   setAnnotations([]);
@@ -360,6 +367,122 @@ describe("AnnotationEditor", () => {
 
       const updated = useEditorStore.getState().scene.annotations.find((a) => a.id === "a1");
       expect(updated?.bgColor).toBeNull();
+    });
+
+    it("bgPadding and bgRadius sliders update the store", () => {
+      const ann = makeAnnotation({ type: "text", bgColor: "#000000", bgPadding: 4, bgRadius: 2 });
+      setAnnotations([ann]);
+      render(<AnnotationEditor annotation={ann} />);
+      fireEvent.change(screen.getByRole("slider", { name: /annotation.bgPadding/ }), { target: { value: "12" } });
+      fireEvent.change(screen.getByRole("slider", { name: /annotation.bgRadius/ }), { target: { value: "9" } });
+      const updated = useEditorStore.getState().scene.annotations.find((a) => a.id === "a1");
+      expect(updated?.bgPadding).toBe(12);
+      expect(updated?.bgRadius).toBe(9);
+    });
+  });
+
+  describe("gradient controls", () => {
+    it("enables a gradient with defaults from the current color", () => {
+      const ann = makeAnnotation({ type: "rect", color: "#123456" });
+      setAnnotations([ann]);
+      render(<AnnotationEditor annotation={ann} />);
+      const gradientCheckbox = screen.getAllByRole("checkbox")[0]!;
+      fireEvent.click(gradientCheckbox);
+      const updated = useEditorStore.getState().scene.annotations.find((a) => a.id === "a1");
+      expect(updated?.gradientFrom).toBe("#123456");
+      expect(updated?.gradientTo).toBe("#ffffff");
+      expect(updated?.gradientType).toBe("linear");
+      expect(updated?.gradientAngle).toBe(135);
+    });
+
+    it("disables the gradient and clears all gradient fields", () => {
+      const ann = makeAnnotation({
+        type: "rect",
+        gradientFrom: "#123456",
+        gradientTo: "#654321",
+        gradientVia: "#cccccc",
+        gradientType: "linear",
+        gradientAngle: 90,
+      });
+      setAnnotations([ann]);
+      render(<AnnotationEditor annotation={ann} />);
+      const gradientCheckbox = screen.getAllByRole("checkbox")[0]!;
+      fireEvent.click(gradientCheckbox);
+      const updated = useEditorStore.getState().scene.annotations.find((a) => a.id === "a1");
+      expect(updated?.gradientFrom).toBeUndefined();
+      expect(updated?.gradientTo).toBeUndefined();
+      expect(updated?.gradientVia).toBeUndefined();
+      expect(updated?.gradientType).toBeUndefined();
+      expect(updated?.gradientAngle).toBeUndefined();
+    });
+
+    it("setting the main color clears the gradient", () => {
+      const ann = makeAnnotation({ type: "rect", color: "#ff0000", gradientFrom: "#123456", gradientTo: "#654321" });
+      setAnnotations([ann]);
+      render(<AnnotationEditor annotation={ann} />);
+      fireEvent.change(screen.getByDisplayValue("#ff0000"), { target: { value: "#00ff00" } });
+      const updated = useEditorStore.getState().scene.annotations.find((a) => a.id === "a1");
+      expect(updated?.color).toBe("#00ff00");
+      expect(updated?.gradientFrom).toBeUndefined();
+      expect(updated?.gradientTo).toBeUndefined();
+    });
+
+    it("edits gradient from/to colors", () => {
+      const ann = makeAnnotation({ type: "rect", gradientFrom: "#123456", gradientTo: "#654321" });
+      setAnnotations([ann]);
+      render(<AnnotationEditor annotation={ann} />);
+      fireEvent.change(screen.getByDisplayValue("#123456"), { target: { value: "#111111" } });
+      fireEvent.change(screen.getByDisplayValue("#654321"), { target: { value: "#222222" } });
+      const updated = useEditorStore.getState().scene.annotations.find((a) => a.id === "a1");
+      expect(updated?.gradientFrom).toBe("#111111");
+      expect(updated?.gradientTo).toBe("#222222");
+    });
+
+    it("sets a gradient via color, clears it with the button, then re-sets it", () => {
+      const ann = makeAnnotation({ type: "rect", gradientFrom: "#123456", gradientTo: "#654321" });
+      setAnnotations([ann]);
+      render(<StoreAnnotationEditor id="a1" />);
+      // No via color yet: the clear button is hidden.
+      expect(screen.queryByText("annotation.bgClear")).not.toBeInTheDocument();
+      fireEvent.change(screen.getAllByDisplayValue("#ffffff").at(-1)!, { target: { value: "#cccccc" } });
+      const updated = useEditorStore.getState().scene.annotations.find((a) => a.id === "a1");
+      expect(updated?.gradientVia).toBe("#cccccc");
+      // Now the clear button appears and removes the via color.
+      fireEvent.click(screen.getByText("annotation.bgClear"));
+      const cleared = useEditorStore.getState().scene.annotations.find((a) => a.id === "a1");
+      expect(cleared?.gradientVia).toBeUndefined();
+    });
+
+    it("switches the gradient type between linear and radial", () => {
+      const ann = makeAnnotation({ type: "rect", gradientFrom: "#123456", gradientTo: "#654321", gradientType: "linear" });
+      setAnnotations([ann]);
+      render(<StoreAnnotationEditor id="a1" />);
+      const group = screen.getByRole("group", { name: "annotation.gradientType" });
+      const [linearBtn, radialBtn] = Array.from(group.querySelectorAll("button"));
+      expect(linearBtn!.className).toContain("is-active");
+      fireEvent.click(radialBtn!);
+      expect(useEditorStore.getState().scene.annotations[0]!.gradientType).toBe("radial");
+      // The angle slider hides for radial gradients.
+      expect(screen.queryByRole("slider", { name: /annotation.gradientAngle/ })).not.toBeInTheDocument();
+      fireEvent.click(linearBtn!);
+      expect(useEditorStore.getState().scene.annotations[0]!.gradientType).toBe("linear");
+    });
+
+    it("adjusts the gradient angle for linear gradients", () => {
+      const ann = makeAnnotation({ type: "rect", gradientFrom: "#123456", gradientTo: "#654321", gradientType: "linear", gradientAngle: 90 });
+      setAnnotations([ann]);
+      render(<AnnotationEditor annotation={ann} />);
+      fireEvent.change(screen.getByRole("slider", { name: /annotation.gradientAngle/ }), { target: { value: "210" } });
+      expect(useEditorStore.getState().scene.annotations[0]!.gradientAngle).toBe(210);
+    });
+
+    it("hides all gradient controls for blur annotations", () => {
+      const ann = makeAnnotation({ type: "blur", animated: false });
+      setAnnotations([ann]);
+      render(<AnnotationEditor annotation={ann} />);
+      // Only the "animated" checkbox remains for blur.
+      expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+      expect(screen.queryByRole("group", { name: "annotation.gradientType" })).not.toBeInTheDocument();
     });
   });
 });

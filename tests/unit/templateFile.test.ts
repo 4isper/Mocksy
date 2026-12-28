@@ -42,6 +42,14 @@ describe("stripSceneMedia", () => {
     expect(out.screen).toEqual(source.screen);
   });
 
+  it("strips depth cutouts along with the wallpaper", () => {
+    const src = scene();
+    src.layers[0] = { ...src.layers[0]!, depthCutoutUrl: "data:image/png;base64,EEE", depthEnabled: true };
+    const out = stripSceneMedia(src);
+    expect(out.layers[0]!.depthCutoutUrl).toBeNull();
+    expect(out.layers[0]!.depthEnabled).toBe(false);
+  });
+
   it("clears background image/audio and logo watermark", () => {
     const out = stripSceneMedia(scene());
     expect(out.backgroundImageUrl).toBeNull();

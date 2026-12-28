@@ -45,6 +45,18 @@ describe("media persistence codec", () => {
     expect(decoded?.projects[0]?.scene.layers[0]?.mediaUrl).toBe(big);
   });
 
+  it("offloads depth cutouts alongside layer media", async () => {
+    const { encodeProjectsState, decodeProjectsState } = await import("@/lib/state/mediaPersistence");
+    const big = makeBigDataUrl("d");
+    const scene = makeScene("data:image/png;base64,iVBORw0KGgo=");
+    scene.layers = [{ ...scene.layers[0]!, depthCutoutUrl: big, depthEnabled: true }];
+    const json = await encodeProjectsState({ projects: [makeProject(scene)], activeProjectId: "p1" });
+    expect(json).not.toContain(big.slice(0, 100));
+    const decoded = await decodeProjectsState(json);
+    expect(decoded?.projects[0]?.scene.layers[0]?.depthCutoutUrl).toBe(big);
+    expect(decoded?.projects[0]?.scene.layers[0]?.depthEnabled).toBe(true);
+  });
+
   it("dedupes identical payloads across layers into a single blob", async () => {
     const { encodeProjectsState } = await import("@/lib/state/mediaPersistence");
     const big = makeBigDataUrl("b");
@@ -145,6 +157,29 @@ describe("media persistence codec", () => {
     const removedAfter = await sweepOrphanedMedia(null, () => "{}");
     expect(removedAfter).toBe(1);
     expect(idb._store.has(key)).toBe(false);
+  });
+
+  it("keeps blobs referenced by the persisted undo stack (historyStorage v2)", async () => {
+    const { sweepOrphanedMedia } = await import("@/lib/state/mediaPersistence");
+    const { HISTORY_STORAGE_KEY } = await import("@/lib/state/storageKeys");
+    // The undo stack references a blob no project scene carries anymore
+    // (the media was replaced across edits; undo must still work after a
+    // reload — the sweep must not collect it as an orphan).
+    const historyKey = "aa".repeat(16);
+    idb._store.set(historyKey, new Blob(["x"]));
+    const windowWithHistory = {
+      indexedDB: idb,
+      localStorage: {
+        getItem: (k: string) => (k === HISTORY_STORAGE_KEY ? `{"past":[{"layers":[{"mediaUrl":"@idb:${historyKey}"}]}],"future":[]}` : null),
+        setItem: () => undefined,
+        removeItem: () => undefined
+      }
+    };
+    Object.defineProperty(globalThis, "window", { configurable: true, value: windowWithHistory });
+
+    const removed = await sweepOrphanedMedia(null, () => "{}");
+    expect(removed).toBe(0);
+    expect(idb._store.has(historyKey)).toBe(true);
   });
   it("does not mutate the caller's scenes while encoding", async () => {
     const { encodeProjectsState } = await import("@/lib/state/mediaPersistence");

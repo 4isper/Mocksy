@@ -455,7 +455,81 @@
     "groupAdjust": "Adjust",
     "groupScene": "Scene",
     "fitToCanvas": "Fit to canvas",
-    "fitToCanvasTitle": "Rescale every frame to fill the canvas for its current aspect ratio (undoable)"
+    "fitToCanvasTitle": "Rescale every frame to fill the canvas for its current aspect ratio (undoable)",
+    "screenClockWeight": "Clock weight",
+    "screenClockFont": "Clock font",
+    "screenClockFontName": {
+      "system": "System",
+      "rounded": "Rounded",
+      "serif": "Serif",
+      "mono": "Mono"
+    },
+    "screenClockLayout": "Clock layout",
+    "screenClockLayoutName": {
+      "large": "Large",
+      "compact": "Compact"
+    },
+    "screenSectionLock": "Lock screen",
+    "screenLockDim": "Wallpaper dim",
+    "screenGlassOpacity": "Glass opacity",
+    "screenShowLockIcon": "Lock icon",
+    "screenShowLockHint": "Swipe hint",
+    "screenLockHintText": "Hint text",
+    "screenNotificationStyle": "Notification style",
+    "screenNotificationStyleName": {
+      "cards": "Cards",
+      "stack": "Stack",
+      "icons": "Icons",
+      "count": "Count"
+    },
+    "screenSectionNowPlaying": "Now Playing",
+    "screenShowNowPlaying": "Media card",
+    "screenNowPlayingTitle": "Track title",
+    "screenNowPlayingArtist": "Artist",
+    "screenNowPlayingArtColor": "Artwork color",
+    "screenShortcutLeft": "Left shortcut",
+    "screenShortcutRight": "Right shortcut",
+    "screenLockShortcutName": {
+      "flashlight": "Flashlight",
+      "camera": "Camera",
+      "wallet": "Wallet",
+      "dnd": "Do Not Disturb",
+      "none": "None"
+    },
+    "screenSectionLockWidgets": "Lock widgets",
+    "screenLockWidgetsHint": "Widgets under the clock",
+    "screenLockWidgetName": {
+      "weather": "Weather",
+      "battery": "Battery",
+      "activity": "Activity",
+      "calendar": "Calendar"
+    },
+    "screenBatteryLevel": "Battery level",
+    "screenShowBatteryPercentage": "Battery percentage",
+    "screenBatteryCharging": "Charging",
+    "screenShowGlanceWeather": "Weather in date",
+    "screenSectionDepth": "Depth effect",
+    "screenDepthEffect": "Depth effect",
+    "screenDepthHint": "Puts the photo subject in front of the clock (image layers)",
+    "screenDepthGenerating": "Generating… {progress}%",
+    "screenDepthNoSubject": "No clear subject found in this photo",
+    "screenDepthFailed": "Depth effect failed. Try another photo.",
+    "screenNowPlayingTemplate": "Template",
+    "screenNowPlayingTemplateName": {
+      "music": "Music",
+      "sports": "Sports",
+      "delivery": "Delivery",
+      "flight": "Flight"
+    },
+    "screenNowPlayingMeta": "Details",
+    "screenNowPlayingProgress": "Progress",
+    "screenLockHintPlaceholder": {
+      "android": "Swipe to unlock",
+      "ios": "Swipe up to open"
+    },
+    "screenNowPlayingTitlePlaceholder": "Midnight City",
+    "screenNowPlayingArtistPlaceholder": "M83",
+    "screenNowPlayingMetaPlaceholder": "Q3 · 4:32"
   },
   "frame": {
     "none": "بلا",

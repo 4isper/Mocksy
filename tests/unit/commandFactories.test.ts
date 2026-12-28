@@ -21,6 +21,25 @@ import { sceneStylePresets, backgroundPresets } from "@/lib/presets/presets";
 import { initialScene, useEditorStore } from "@/lib/state/editorStore";
 import { useProjectsStore } from "@/lib/state/projectsStore";
 import type { EditorScene, Project } from "@/lib/types/editor";
+import {
+  isScreenRecordingActive,
+  isScreenRecordingSupported,
+  startScreenRecording,
+  stopScreenRecording
+} from "@/lib/media/screenRecording";
+import { loadRecordedClip } from "@/lib/hooks/useScreenRecording";
+
+vi.mock("@/lib/media/screenRecording", () => ({
+  isScreenRecordingActive: vi.fn(() => false),
+  isScreenRecordingSupported: vi.fn(() => true),
+  startScreenRecording: vi.fn(),
+  stopScreenRecording: vi.fn(),
+  cancelScreenRecording: vi.fn(),
+  onScreenRecordingChange: vi.fn(() => () => {})
+}));
+vi.mock("@/lib/hooks/useScreenRecording", () => ({
+  loadRecordedClip: vi.fn(() => Promise.resolve())
+}));
 
 const t = (key: string) => key;
 
@@ -163,6 +182,54 @@ describe("createFileCommands", () => {
     expect(useProjectsStore.getState().projects).toHaveLength(1);
     expect(useProjectsStore.getState().projects[0]!.name).toBe("Untitled");
     expect(useProjectsStore.getState().activeProjectId).toBe(useProjectsStore.getState().projects[0]!.id);
+  });
+
+  it("routes the remaining export/copy callbacks", () => {
+    const cb = makeFileCallbacks();
+    const cmds = createFileCommands(t, cb);
+    for (const id of ["export-avif", "copy-jpeg", "copy-webp"]) {
+      cmds.find((c) => c.id === id)!.action();
+    }
+    expect(cb.onExportAvif).toHaveBeenCalledTimes(1);
+    expect(cb.onCopyJpeg).toHaveBeenCalledTimes(1);
+    expect(cb.onCopyWebp).toHaveBeenCalledTimes(1);
+  });
+
+  it("labels the record command as stop while recording and stops on click", () => {
+    vi.mocked(isScreenRecordingActive).mockReturnValue(true);
+    const cmds = createFileCommands(t, makeFileCallbacks());
+    expect(cmds.find((c) => c.id === "record-screen")!.label).toBe("editor.stopRecording");
+    cmds.find((c) => c.id === "record-screen")!.action();
+    expect(stopScreenRecording).toHaveBeenCalledTimes(1);
+    vi.mocked(isScreenRecordingActive).mockReturnValue(false);
+  });
+
+  it("disables the record command when the browser has no support and not recording", () => {
+    vi.mocked(isScreenRecordingActive).mockReturnValue(false);
+    vi.mocked(isScreenRecordingSupported).mockReturnValue(false);
+    const cmds = createFileCommands(t, makeFileCallbacks());
+    expect(cmds.find((c) => c.id === "record-screen")!.disabled).toBe(true);
+    vi.mocked(isScreenRecordingSupported).mockReturnValue(true);
+  });
+
+  it("starts a screen recording and loads the clip into the active layer", async () => {
+    vi.mocked(isScreenRecordingActive).mockReturnValue(false);
+    const cmds = createFileCommands(t, makeFileCallbacks());
+    cmds.find((c) => c.id === "record-screen")!.action();
+    await vi.waitFor(() => expect(startScreenRecording).toHaveBeenCalledTimes(1));
+    const { onDone, onError } = vi.mocked(startScreenRecording).mock.calls[0]![0]!;
+    const blob = new Blob(["x"], { type: "video/webm" });
+    await onDone(blob);
+    expect(loadRecordedClip).toHaveBeenCalledWith(blob);
+    expect(useEditorStore.getState().mediaUploadError).toBeNull();
+
+    vi.mocked(loadRecordedClip).mockRejectedValueOnce(new Error("bad clip"));
+    await onDone(blob);
+    expect(useEditorStore.getState().mediaUploadError).toBe("editor.uploadError");
+
+    onError?.("recording failed");
+    expect(useEditorStore.getState().mediaUploadError).toBe("recording failed");
+    useEditorStore.setState({ mediaUploadError: null });
   });
 });
 
@@ -426,6 +493,26 @@ describe("createViewCommands", () => {
     expect(useEditorStore.getState().onboardingOpen).toBe(true);
     useEditorStore.setState({ onboardingOpen: false });
   });
+
+  it("toggles the screen glare from the store", () => {
+    useEditorStore.setState({ scene: { ...initialScene, screenGlare: false } });
+    const cmds = createViewCommands(t, { toggleFullscreenPreview: vi.fn() });
+    const glare = cmds.find((c) => c.id === "toggle-glare")!;
+    glare.action();
+    expect(useEditorStore.getState().scene.screenGlare).toBe(true);
+    glare.action();
+    expect(useEditorStore.getState().scene.screenGlare).toBe(false);
+  });
+
+  it("toggles the floor reflection from the store", () => {
+    useEditorStore.setState({ scene: { ...initialScene, floorReflection: false } });
+    const cmds = createViewCommands(t, { toggleFullscreenPreview: vi.fn() });
+    const reflection = cmds.find((c) => c.id === "toggle-reflection")!;
+    reflection.action();
+    expect(useEditorStore.getState().scene.floorReflection).toBe(true);
+    reflection.action();
+    expect(useEditorStore.getState().scene.floorReflection).toBe(false);
+  });
 });
 
 describe("createPanelTabCommands", () => {
@@ -436,6 +523,22 @@ describe("createPanelTabCommands", () => {
     expect(goLayers).toBeDefined();
     goLayers.action();
     expect(useEditorStore.getState().rightTab).toBe("layers");
+    expect(useEditorStore.getState().fullscreenPreview).toBe(false);
+    useEditorStore.setState({ rightTab: "templates", fullscreenPreview: false });
+  });
+
+  it("routes the remaining tabs through the same goTo helper", () => {
+    useEditorStore.setState({ rightTab: "layers", fullscreenPreview: true });
+    const cmds = createPanelTabCommands(t);
+    for (const [id, tab] of [
+      ["go-templates", "templates"],
+      ["go-annotations", "annotations"],
+      ["go-history", "history"],
+      ["go-projects", "projects"]
+    ] as const) {
+      cmds.find((c) => c.id === id)!.action();
+      expect(useEditorStore.getState().rightTab).toBe(tab);
+    }
     expect(useEditorStore.getState().fullscreenPreview).toBe(false);
     useEditorStore.setState({ rightTab: "templates", fullscreenPreview: false });
   });

@@ -184,3 +184,14 @@ export function getChromeSpec(frame: MockupFrame | undefined): ChromeSpec {
   if (!frame) return DEFAULT_CHROME;
   return FRAME_CHROME[frame] ?? DEFAULT_CHROME;
 }
+
+/** Frames whose device skin carries a Dynamic Island cutout. Their lock
+ *  screens show no status-bar clock (the big lock clock serves instead);
+ *  Home screens and notch/punch-hole frames keep it. The island itself
+ *  belongs to the frame SVG skin and is intentionally not handled here. */
+const DYNAMIC_ISLAND_FRAMES: ReadonlySet<string> = new Set(["iphone15", "iphone16pro"]);
+
+/** True when the frame's device skin has a Dynamic Island cutout. */
+export function frameHasDynamicIsland(frame: MockupFrame | undefined): boolean {
+  return !!frame && DYNAMIC_ISLAND_FRAMES.has(frame);
+}

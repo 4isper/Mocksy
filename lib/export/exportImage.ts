@@ -1,7 +1,7 @@
 "use client";
 
 import type { EditorScene, ExportSize } from "@/lib/types/editor";
-import { loadImage, loadVideoFrame } from "@/lib/render/canvasMedia";
+import { loadDepthCutout, loadImage, loadVideoFrame } from "@/lib/render/canvasMedia";
 import { renderMockupToCanvas } from "@/lib/render/renderMockup";
 import { getFrameSpec } from "@/lib/render/frames";
 import { isVideoLayer } from "@/lib/render/mediaKind";
@@ -95,10 +95,19 @@ export async function renderSceneToImageBlob(
     // stacks them in the media slot), so resolve media per layer, not just for
     // the active one. Multi-frame mode loads per-instance media further below.
     let singleFrameMedias: Map<string, CanvasImageSource | null> | undefined;
+    // Depth subject cutouts keyed by layer id (preloaded beside the media).
+    let depthImages: Map<string, CanvasImageSource | null> | undefined;
     if (!isMultiFrame) {
       singleFrameMedias = new Map();
+      depthImages = new Map();
       for (const layer of scene.layers) {
         if (layer.hidden || !layer.mediaUrl) continue;
+        try {
+          const depth = await loadDepthCutout(layer);
+          if (depth) depthImages.set(layer.id, depth);
+        } catch {
+          // Undecodable cutout — export proceeds without the subject.
+        }
         if (isVideoLayer(layer)) {
           // Always capture the layer's poster frame for a video layer: reusing
           // the preview element would snapshot whatever frame its playhead
@@ -195,6 +204,7 @@ export async function renderSceneToImageBlob(
     if (scene.frameInstances.length > 0) {
       layerMedias = new Map();
       frameOverlays = new Map();
+      depthImages = new Map();
       // Hidden layers' instances aren't rendered — skip their media too. All
       // loads run concurrently: each instance waits on its own media + skin
       // fetch instead of queueing behind every earlier frame's round-trip.
@@ -229,15 +239,22 @@ export async function renderSceneToImageBlob(
                 // Overlay failed to load - leave empty
               }
             }
-            return { inst, layerId: layer?.id ?? null, media, hasMedia, overlay, hasOverlay };
-          })
-        );
+        let depth: CanvasImageSource | null = null;
+        try {
+          depth = await loadDepthCutout(layer);
+        } catch {
+          // Undecodable cutout — export proceeds without the subject.
+        }
+        return { inst, layerId: layer?.id ?? null, media, hasMedia, overlay, hasOverlay, depth };
+      })
+    );
       // Apply in instance order. Skins are keyed by instance id (two
       // instances can share a layer with different materials); media stays
       // keyed by layer id (shared between instances).
-      for (const { inst, layerId, media, hasMedia, overlay, hasOverlay } of loaded) {
+      for (const { inst, layerId, media, hasMedia, overlay, hasOverlay, depth } of loaded) {
         if (hasMedia && layerId) layerMedias.set(layerId, media);
         if (hasOverlay && overlay && inst.id) frameOverlays.set(inst.id, overlay);
+        if (depth && layerId) depthImages.set(layerId, depth);
       }
     }
 
@@ -257,7 +274,8 @@ export async function renderSceneToImageBlob(
       isMultiFrame ? layerMedias : singleFrameMedias,
       frameOverlays,
       activeLayerId,
-      watermarkImage
+      watermarkImage,
+      depthImages
     );
 
     const imageBlob = await encodeCanvasToBlob(canvas, mimeType);

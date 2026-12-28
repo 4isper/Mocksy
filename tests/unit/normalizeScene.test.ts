@@ -743,4 +743,135 @@ describe("ScreenChrome new fields normalization", () => {
     expect(normalizeScene({ screen: { widgets: "nope" } }).screen.widgets).toBeNull();
     expect(normalizeScene({ screen: {} }).screen.widgets).toBeNull();
   });
+
+  it("normalizes clockWeight with rounding, clamping and null fallback", () => {
+    expect(normalizeScene({ screen: { clockWeight: 700 } }).screen.clockWeight).toBe(700);
+    expect(normalizeScene({ screen: { clockWeight: 750.6 } }).screen.clockWeight).toBe(751);
+    expect(normalizeScene({ screen: { clockWeight: 50 } }).screen.clockWeight).toBe(100);
+    expect(normalizeScene({ screen: { clockWeight: 9999 } }).screen.clockWeight).toBe(900);
+    expect(normalizeScene({ screen: { clockWeight: "bold" } }).screen.clockWeight).toBeNull();
+    expect(normalizeScene({ screen: {} }).screen.clockWeight).toBeNull();
+  });
+
+  it("normalizes clockFont/clockLayout/notificationStyle as nullable picks", () => {
+    const s = normalizeScene({ screen: { clockFont: "serif", clockLayout: "compact", notificationStyle: "stack" } });
+    expect(s.screen.clockFont).toBe("serif");
+    expect(s.screen.clockLayout).toBe("compact");
+    expect(s.screen.notificationStyle).toBe("stack");
+    const bad = normalizeScene({ screen: { clockFont: "comic", clockLayout: "tiny", notificationStyle: "carousel" } });
+    expect(bad.screen.clockFont).toBeNull();
+    expect(bad.screen.clockLayout).toBeNull();
+    expect(bad.screen.notificationStyle).toBeNull();
+    expect(normalizeScene({ screen: {} }).screen.clockFont).toBeNull();
+  });
+
+  it("normalizes glassOpacity and lockDim with clamping and null fallback", () => {
+    expect(normalizeScene({ screen: { glassOpacity: 0.3 } }).screen.glassOpacity).toBe(0.3);
+    expect(normalizeScene({ screen: { glassOpacity: 2 } }).screen.glassOpacity).toBe(1);
+    expect(normalizeScene({ screen: { lockDim: 0.4 } }).screen.lockDim).toBe(0.4);
+    expect(normalizeScene({ screen: { lockDim: 5 } }).screen.lockDim).toBe(0.7);
+    expect(normalizeScene({ screen: { lockDim: -1 } }).screen.lockDim).toBe(0);
+    expect(normalizeScene({ screen: {} }).screen.glassOpacity).toBeNull();
+    expect(normalizeScene({ screen: {} }).screen.lockDim).toBeNull();
+  });
+
+  it("normalizes the now playing card (flag, capped texts, art color)", () => {
+    const s = normalizeScene({
+      screen: { showNowPlaying: true, nowPlayingTitle: "Song", nowPlayingArtist: "Band", nowPlayingArtColor: "#00ff00" }
+    });
+    expect(s.screen.showNowPlaying).toBe(true);
+    expect(s.screen.nowPlayingTitle).toBe("Song");
+    expect(s.screen.nowPlayingArtist).toBe("Band");
+    expect(s.screen.nowPlayingArtColor).toBe("#00ff00");
+    const capped = normalizeScene({ screen: { nowPlayingTitle: "x".repeat(100), nowPlayingArtColor: "nope" } });
+    expect(capped.screen.nowPlayingTitle!.length).toBe(60);
+    expect(capped.screen.nowPlayingArtColor).toBeNull();
+    const d = normalizeScene({ screen: {} });
+    expect(d.screen.showNowPlaying).toBe(false);
+    expect(d.screen.nowPlayingTitle).toBeNull();
+  });
+
+  it("normalizes the lock hint, icon and corner shortcuts", () => {
+    const s = normalizeScene({
+      screen: { showLockHint: true, lockHintText: "Hi", showLockIcon: true, lockShortcutLeft: "wallet", lockShortcutRight: "none" }
+    });
+    expect(s.screen.showLockHint).toBe(true);
+    expect(s.screen.lockHintText).toBe("Hi");
+    expect(s.screen.showLockIcon).toBe(true);
+    expect(s.screen.lockShortcutLeft).toBe("wallet");
+    expect(s.screen.lockShortcutRight).toBe("none");
+    expect(normalizeScene({ screen: { lockHintText: "y".repeat(100) } }).screen.lockHintText!.length).toBe(80);
+    const bad = normalizeScene({ screen: { lockShortcutLeft: "siri", lockShortcutRight: 42 } });
+    expect(bad.screen.lockShortcutLeft).toBeNull();
+    expect(bad.screen.lockShortcutRight).toBeNull();
+    const d = normalizeScene({ screen: {} });
+    expect(d.screen.showLockHint).toBe(false);
+    expect(d.screen.showLockIcon).toBe(false);
+    expect(d.screen.lockHintText).toBeNull();
+  });
+
+  it("normalizes batteryLevel with rounding, clamping and null fallback", () => {
+    expect(normalizeScene({ screen: { batteryLevel: 82 } }).screen.batteryLevel).toBe(82);
+    expect(normalizeScene({ screen: { batteryLevel: 82.6 } }).screen.batteryLevel).toBe(83);
+    expect(normalizeScene({ screen: { batteryLevel: 150 } }).screen.batteryLevel).toBe(100);
+    expect(normalizeScene({ screen: { batteryLevel: -3 } }).screen.batteryLevel).toBe(0);
+    expect(normalizeScene({ screen: { batteryLevel: "full" } }).screen.batteryLevel).toBeNull();
+    expect(normalizeScene({ screen: {} }).screen.batteryLevel).toBeNull();
+  });
+
+  it("normalizes showBatteryPercentage as an opt-in flag", () => {
+    expect(normalizeScene({ screen: { showBatteryPercentage: true } }).screen.showBatteryPercentage).toBe(true);
+    expect(normalizeScene({ screen: {} }).screen.showBatteryPercentage).toBe(false);
+  });
+
+  it("normalizes activity template, meta and progress", () => {
+    const s = normalizeScene({
+      screen: { nowPlayingTemplate: "flight", nowPlayingMeta: "UA 214", nowPlayingProgress: 0.7 }
+    });
+    expect(s.screen.nowPlayingTemplate).toBe("flight");
+    expect(s.screen.nowPlayingMeta).toBe("UA 214");
+    expect(s.screen.nowPlayingProgress).toBe(0.7);
+    expect(normalizeScene({ screen: { nowPlayingTemplate: "tv", nowPlayingProgress: 5 } }).screen.nowPlayingTemplate).toBeNull();
+    expect(normalizeScene({ screen: { nowPlayingProgress: 5 } }).screen.nowPlayingProgress).toBe(1);
+    expect(normalizeScene({ screen: {} }).screen.nowPlayingMeta).toBeNull();
+  });
+
+  it("normalizes count style, charging and glance flags", () => {
+    const s = normalizeScene({
+      screen: { notificationStyle: "count", batteryCharging: true, showGlanceWeather: true }
+    });
+    expect(s.screen.notificationStyle).toBe("count");
+    expect(s.screen.batteryCharging).toBe(true);
+    expect(s.screen.showGlanceWeather).toBe(true);
+    const d = normalizeScene({ screen: {} });
+    expect(d.screen.batteryCharging).toBe(false);
+    expect(d.screen.showGlanceWeather).toBe(false);
+  });
+
+  it("normalizes lockWidgets (first 3, type-safe) and falls back to null", () => {
+    const s = normalizeScene({
+      screen: { lockWidgets: [{ type: "weather" }, { type: "battery" }, { type: "bogus" }, { type: "calendar" }] }
+    });
+    expect(s.screen.lockWidgets).toEqual([{ type: "weather" }, { type: "battery" }]);
+    expect(normalizeScene({ screen: { lockWidgets: [] } }).screen.lockWidgets).toBeNull();
+    expect(normalizeScene({ screen: { lockWidgets: "nope" } }).screen.lockWidgets).toBeNull();
+    expect(normalizeScene({ screen: {} }).screen.lockWidgets).toBeNull();
+  });
+});
+
+describe("depth effect layer fields", () => {
+  it("normalizes the cutout URL and enabled flag", () => {
+    const s = normalizeScene({ layers: [{ id: "l1", depthCutoutUrl: "data:image/png;base64,AAA", depthEnabled: true }] });
+    expect(s.layers[0]!.depthCutoutUrl).toBe("data:image/png;base64,AAA");
+    expect(s.layers[0]!.depthEnabled).toBe(true);
+  });
+
+  it("falls back to null/false for missing or invalid input", () => {
+    const s = normalizeScene({ layers: [{ id: "l1" }] });
+    expect(s.layers[0]!.depthCutoutUrl).toBeNull();
+    expect(s.layers[0]!.depthEnabled).toBe(false);
+    const bad = normalizeScene({ layers: [{ id: "l1", depthCutoutUrl: 42, depthEnabled: "yes" }] });
+    expect(bad.layers[0]!.depthCutoutUrl).toBeNull();
+    expect(bad.layers[0]!.depthEnabled).toBe(false);
+  });
 });

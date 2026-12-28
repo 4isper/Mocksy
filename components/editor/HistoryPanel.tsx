@@ -19,6 +19,14 @@ export function HistoryPanel() {
   const currentIndex = past.length;
   const atCap = past.length >= HISTORY_CAP;
 
+  // Classify each adjacent pair once per timeline change, not on every render:
+  // describeHistoryStep may inspect media-carrying scenes, which is work worth
+  // skipping whenever the panel re-renders for unrelated reasons.
+  const changeCategories = useMemo(
+    () => states.map((state, i) => (i === 0 ? null : describeHistoryStep(states[i - 1]!, state))),
+    [states]
+  );
+
   const currentRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     currentRef.current?.scrollIntoView({ block: "nearest" });
@@ -31,7 +39,9 @@ export function HistoryPanel() {
           const isCurrent = i === currentIndex;
           const isFuture = i > currentIndex;
           const label =
-            i === 0 ? t("history.initial") : t(`history.change.${describeHistoryStep(states[i - 1]!, state)}`);
+            i === 0
+              ? t("history.initial")
+              : t(`history.change.${changeCategories[i]!}`);
           return (
             <li key={i} style={{ margin: 0 }}>
               <button

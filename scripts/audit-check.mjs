@@ -1,27 +1,17 @@
 #!/usr/bin/env node
 /**
- * npm audit wrapper that fails only on advisory IDs NOT in the known allowlist.
+ * npm audit wrapper that fails on any advisory ID not in the known allowlist.
  *
- * The allowlisted advisories are all transitive dev/build-time dependencies —
- * postcss bundled inside next, and tmp/uuid/extract-zip pulled in by @lhci/cli.
- * There is no safe fix: `npm audit fix --force` would downgrade next to 9.3.3
- * (breaking). None of these reach the client bundle. Revisit and prune the
- * list when next/@lhci/cli bump the offending packages upstream.
+ * The allowlist exists for unfixable transitive advisories (dev/build-time
+ * tooling with no non-breaking fix upstream). Keep it empty whenever possible:
+ * prefer bumping the parent dependency over allowlisting. The 2026-12 bump
+ * (next 16.5.3, @huggingface/transformers 4.3.2, @lhci/cli 0.18, vitest 4.1.12,
+ * happy-dom 21, sharp 0.35.6, qs 6.17.2) cleared every previously listed
+ * advisory, so the list was pruned to zero.
  */
 import { execFileSync } from "node:child_process";
 
-const KNOWN = new Set([
-  "GHSA-qx2v-qp2m-jg93", // postcss (next) — XSS in CSS stringify
-  "GHSA-6g55-p6wh-862q", // postcss (next) — sourceMappingURL file read
-  "GHSA-r28c-9q8g-f849", // postcss (next) — source map path traversal
-  "GHSA-52f5-9888-hmc6", // tmp (@lhci/cli) — symlink in dir param
-  "GHSA-ph9p-34f9-6g65", // tmp (@lhci/cli) — prefix/postfix traversal
-  "GHSA-w5hq-g745-h8pq", // uuid (@lhci/cli) — buffer bounds check
-  // 2026-08 batch: all transitive dev/build-time tooling, none reach the
-  // client bundle. Revisit when the parents bump upstream.
-  "GHSA-xcpc-8h2w-3j85", // adm-zip (onnxruntime-node, @huggingface/transformers) — 4GB alloc
-  "GHSA-jmr9-qjv8-65gv", // extract-zip (@lhci/cli → puppeteer) — symlink traversal
-]);
+const KNOWN = new Set([]);
 
 function parseAudit(raw) {
   try {

@@ -34,6 +34,7 @@ export const useEditorStore = create<EditorStoreState>()((set) => ({
   isMediaLoading: false,
   mediaLoadingLayerId: null,
   isRemovingBackground: false,
+  isGeneratingDepth: false,
   mediaUploadError: null,
   scenePalette: null,
   exportScale: 2,

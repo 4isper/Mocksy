@@ -5,7 +5,7 @@ import { createLayerCanvas, layerContext } from "@/lib/render/canvasFactory";
 import { watermarkEdges } from "@/lib/render/watermark";
 import { buildLayerFilterCss, LAYER_ZOOM } from "@/lib/render/layerFilters";
 import { drawTextLayer, isTextLayer } from "@/lib/render/layerText";
-import { drawScreenChrome } from "@/lib/render/screenChrome";
+import { drawScreenClock, drawScreenOverlay } from "@/lib/render/screenChrome";
 import { drawBrowserUrl } from "@/lib/render/browserChrome";
 import { CORNER_POWER_CIRCLE, traceSquirclePath } from "@/lib/render/squircle";
 import { annotationCanvasGradient } from "@/lib/render/annotationGradient";
@@ -462,7 +462,10 @@ export function drawFrameAndMedia(  ctx: CanvasRenderingContext2D,
   /** All visible layers' media in paint order (bottom → top). When provided it
    *  replaces the single `media`/`layer` pair so multi-layer single-frame
    *  scenes export every layer, matching the live preview. */
-  mediaStack?: MediaStackEntry[]
+  mediaStack?: MediaStackEntry[],
+  /** Depth-effect subject cutouts keyed by layer id (preloaded by callers).
+   *  Painted over the lock clock but under the rest of the chrome. */
+  depthImages?: Map<string, CanvasImageSource | null>
 ) {
   const { x, y, width: frameW, height: frameH, outerRadius, innerX, innerY, innerW, innerH, innerRadius } = box;
   // Landscape callers pass the NATIVE-orientation assembly rect as the box
@@ -537,12 +540,47 @@ export function drawFrameAndMedia(  ctx: CanvasRenderingContext2D,
   }
   ctx.restore();
 
-  // On-screen decoration (status bar, lock clock, home dock) sits on top of
-  // the media but under the device bezel, clipped to the rounded screen.
+  // Lock clock layer under the depth subject (iOS depth effect).
+  const chromeScreen = { ...screen, os: screen.os ?? frameOs(box.frame) };
   if (screen.enabled) {
     ctx.save();
     clipScreen();
-    drawScreenChrome(ctx, { ...screen, os: screen.os ?? frameOs(box.frame) }, innerX, innerY, innerW, innerH, box.frame);
+    drawScreenClock(ctx, chromeScreen, innerX, innerY, innerW, innerH, box.frame);
+    ctx.restore();
+  }
+
+  // Depth-effect subjects over the lock clock, under the rest of the chrome.
+  // Each subject reuses its layer's transform (same geometry as the
+  // wallpaper) with the layer opacity but no blend, mirroring the preview's
+  // shared media style.
+  const depthSubjects: Array<{ layer: MediaLayer; image: CanvasImageSource }> = [];
+  const takeDepth = (entryLayer: MediaLayer | undefined) => {
+    const image = entryLayer?.id ? depthImages?.get(entryLayer.id) ?? null : null;
+    if (image && entryLayer && entryLayer.depthEnabled && entryLayer.depthCutoutUrl) {
+      depthSubjects.push({ layer: entryLayer, image });
+    }
+  };
+  if (mediaStack) {
+    for (const entry of mediaStack) takeDepth(entry.layer);
+  } else {
+    takeDepth(layer);
+  }
+  if (depthSubjects.length > 0) {
+    ctx.save();
+    clipScreen();
+    for (const { layer: depthLayer, image } of depthSubjects) {
+      ctx.globalAlpha = Math.max(0, Math.min(1, (depthLayer.opacity ?? 100) / 100));
+      drawMediaSource(ctx, depthLayer, image, innerX, innerY, innerW, innerH);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  // Rest of the on-screen decoration above the subject, under the bezel.
+  if (screen.enabled) {
+    ctx.save();
+    clipScreen();
+    drawScreenOverlay(ctx, chromeScreen, innerX, innerY, innerW, innerH, box.frame);
     ctx.restore();
   }
 

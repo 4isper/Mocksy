@@ -9,6 +9,12 @@ import type {
   BlendMode,
   FrameInstance,
   GradientType,
+  NowPlayingTemplate,
+  LockClockFont,
+  LockClockLayout,
+  LockNotificationStyle,
+  LockShortcutKind,
+  LockWidgetKind,
   MediaLayer,
   MediaType,
   MockupFrame,
@@ -40,6 +46,12 @@ const BLEND_MODES: BlendMode[] = ["normal", "multiply", "screen", "overlay", "so
 const ANNOTATION_TYPES: AnnotationType[] = ["text", "arrow", "rect", "circle", "blur"];
 const SCREEN_CHROME_STYLES: ScreenChromeStyle[] = ["lock", "home", "statusBar"];
 const SCREEN_CHROME_THEMES: ScreenChromeTheme[] = ["dark", "light"];
+const LOCK_CLOCK_FONTS: LockClockFont[] = ["system", "rounded", "serif", "mono"];
+const LOCK_CLOCK_LAYOUTS: LockClockLayout[] = ["large", "compact"];
+const LOCK_NOTIFICATION_STYLES: LockNotificationStyle[] = ["cards", "stack", "icons", "count"];
+const LOCK_SHORTCUT_KINDS: LockShortcutKind[] = ["flashlight", "camera", "wallet", "dnd", "none"];
+const LOCK_WIDGET_KINDS: LockWidgetKind[] = ["weather", "battery", "activity", "calendar"];
+const NOW_PLAYING_TEMPLATES: NowPlayingTemplate[] = ["music", "sports", "delivery", "flight"];
 
 // Caps on attacker-controlled collection sizes. A crafted share URL could
 // otherwise carry a million-item `layers`/`annotations` array and freeze the
@@ -57,6 +69,10 @@ export function normalizeScreenChrome(raw: unknown, fallback: ScreenChrome = ini
     style: pick(r.style, SCREEN_CHROME_STYLES, fallback.style),
     theme: pick(r.theme, SCREEN_CHROME_THEMES, fallback.theme),
     showStatusBar: r.showStatusBar !== false,
+    batteryLevel: numOrNull(r.batteryLevel, 0, 100, true),
+    showBatteryPercentage: r.showBatteryPercentage === true,
+    batteryCharging: r.batteryCharging === true,
+    showGlanceWeather: r.showGlanceWeather === true,
     showClock: r.showClock !== false,
     showDate: r.showDate !== false,
     showNotifications: r.showNotifications === true,
@@ -121,12 +137,63 @@ export function normalizeScreenChrome(raw: unknown, fallback: ScreenChrome = ini
             color: colorStr(n.color, null) ?? "#0a84ff"
           };
         })
+      : null,
+    clockWeight: numOrNull(r.clockWeight, 100, 900, true),
+    clockFont: pickOrNull(r.clockFont, LOCK_CLOCK_FONTS),
+    clockLayout: pickOrNull(r.clockLayout, LOCK_CLOCK_LAYOUTS),
+    glassOpacity: numOrNull(r.glassOpacity, 0, 1),
+    lockDim: numOrNull(r.lockDim, 0, 0.7),
+    notificationStyle: pickOrNull(r.notificationStyle, LOCK_NOTIFICATION_STYLES),
+    showNowPlaying: r.showNowPlaying === true,
+    nowPlayingTitle: cappedStr(r.nowPlayingTitle, 60),
+    nowPlayingArtist: cappedStr(r.nowPlayingArtist, 60),
+    nowPlayingArtColor: colorStr(r.nowPlayingArtColor, null),
+    nowPlayingTemplate: pickOrNull(r.nowPlayingTemplate, NOW_PLAYING_TEMPLATES),
+    nowPlayingMeta: cappedStr(r.nowPlayingMeta, 40),
+    nowPlayingProgress: numOrNull(r.nowPlayingProgress, 0, 1),
+    showLockHint: r.showLockHint === true,
+    lockHintText: cappedStr(r.lockHintText, 80),
+    showLockIcon: r.showLockIcon === true,
+    lockShortcutLeft: pickOrNull(r.lockShortcutLeft, LOCK_SHORTCUT_KINDS),
+    lockShortcutRight: pickOrNull(r.lockShortcutRight, LOCK_SHORTCUT_KINDS),
+    lockWidgets: Array.isArray(r.lockWidgets)
+      ? (() => {
+          const list = r.lockWidgets
+            .slice(0, 3)
+            .map((item) => {
+              const w = (item ?? {}) as Record<string, unknown>;
+              return LOCK_WIDGET_KINDS.includes(w.type as LockWidgetKind)
+                ? { type: w.type as LockWidgetKind }
+                : null;
+            })
+            .filter((w): w is { type: LockWidgetKind } => w !== null);
+          return list.length > 0 ? list : null;
+        })()
       : null
   };
 }
 
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+/** Nullable variant of pick: unknown values yield null instead of a fallback. */
+function pickOrNull<T extends string>(value: unknown, allowed: readonly T[]): T | null {
+  return allowed.includes(value as T) ? (value as T) : null;
+}
+
+/** Nullable numeric field: a finite number is clamped (and optionally
+ *  rounded) to [min, max]; anything else yields null (field absent). */
+function numOrNull(value: unknown, min: number, max: number, round = false): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const clamped = Math.min(max, Math.max(min, value));
+  return round ? Math.round(clamped) : clamped;
+}
+
+/** Nullable short-text field (track titles, hint labels): a non-empty string
+ *  capped at `max` chars; anything else yields null. */
+function cappedStr(value: unknown, max: number): string | null {
+  return typeof value === "string" && value.length > 0 ? value.slice(0, max) : null;
 }
 
 function num(value: unknown, fallback: number, min: number, max: number): number {
@@ -235,6 +302,8 @@ function normalizeLayer(raw: unknown, fallback: MediaLayer): MediaLayer {
     grayscale: num(r.grayscale, fallback.grayscale ?? LAYER_FILTER_DEFAULTS.grayscale, 0, 100),
     opacity: num(r.opacity, fallback.opacity ?? LAYER_FILTER_DEFAULTS.opacity, 0, 100),
     locked: r.locked === true,
+    depthCutoutUrl: str(r.depthCutoutUrl, null),
+    depthEnabled: r.depthEnabled === true,
     animationPreset: pick(r.animationPreset, ANIMATIONS, fallback.animationPreset),
     animationEasing: pick(r.animationEasing, ANIMATION_EASINGS, fallback.animationEasing ?? "easeInOut"),
     entranceAnimation: pick(r.entranceAnimation, ENTRANCE_ANIMATIONS, fallback.entranceAnimation ?? "none"),

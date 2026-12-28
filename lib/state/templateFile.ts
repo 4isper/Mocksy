@@ -22,7 +22,11 @@ function stripLayer(layer: MediaLayer): MediaLayer {
     // An empty layer must stay empty through normalization (see
     // normalizeLayer), so clear the media type along with the URL.
     mediaType: "none",
-    mediaName: null
+    mediaName: null,
+    // Depth cutouts are regenerable derivations of the wallpaper: never
+    // ship them in share links or templates (share guard is 16KB).
+    depthCutoutUrl: null,
+    depthEnabled: false
   };
 }
 

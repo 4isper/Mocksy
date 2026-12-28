@@ -26,7 +26,21 @@ interface ScreenCase {
   tiltY?: number;
   /** When set, renders a multi-frame grid instead of the single frame view. */
   frameInstances?: Array<Record<string, unknown>>;
+  /** Extra layer fields (e.g. a depth cutout) merged into layers[0]. */
+  layer?: Record<string, unknown>;
 }
+
+// Synthetic depth subject (no ML model in e2e): red bars over the clock
+// digits zone and the notification zone. Parity holds only when the preview
+// and the export both paint the subject over the clock and the cards over
+// the subject. Base64 keeps it URL-safe inside the ?scene= payload.
+const DEPTH_CUTOUT =
+  "data:image/svg+xml;base64," +
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844">` +
+      `<rect x="0" y="140" width="390" height="100" fill="red"/>` +
+      `<rect x="0" y="600" width="390" height="100" fill="red"/></svg>`
+  ).toString("base64");
 
 const BASE_SCREEN = {
   enabled: true,
@@ -79,6 +93,21 @@ const cases: ScreenCase[] = [
     screen: statusBar,
     mediaUrl: "/test-photo.png",
     frameInstances: [{ id: "fi1", frame: "ipad", layerId: "l1", x: 0.5, y: 0.5, scale: 0.9 }]
+  },
+  // Depth effect sandwich without the ML model: the synthetic cutout covers
+  // the clock digits (subject over clock) and sits under the notification
+  // cards (rest over subject) in both renderers.
+  {
+    name: "lock screen with depth subject (overlay iphone15)",
+    frame: "iphone15",
+    screen: { ...lock, showNotifications: true },
+    layer: { depthCutoutUrl: DEPTH_CUTOUT, depthEnabled: true }
+  },
+  {
+    name: "lock screen with depth subject (frame none)",
+    frame: "none",
+    screen: { ...lock, showNotifications: true },
+    layer: { depthCutoutUrl: DEPTH_CUTOUT, depthEnabled: true }
   }
 ];
 
@@ -89,7 +118,7 @@ for (const c of cases) {
       aspectRatio: "9 / 16",
       backgroundMode: "solid",
       backgroundColor: "#15151c",
-      layers: [{ id: "l1", mediaUrl: c.mediaUrl ?? SOLID_MEDIA, mediaType: "image" }],
+      layers: [{ id: "l1", mediaUrl: c.mediaUrl ?? SOLID_MEDIA, mediaType: "image", ...(c.layer ?? {}) }],
       tiltX: c.tiltX ?? 0,
       tiltY: c.tiltY ?? 0,
       screen: c.screen,

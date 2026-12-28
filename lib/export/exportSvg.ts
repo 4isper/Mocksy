@@ -166,7 +166,8 @@ export async function buildStandaloneSvg(
           frame: inst.frame,
           screen: inst.screen ?? scene.screen,
           floorReflection: inst.floorReflection ?? scene.floorReflection,
-          textLayer: isTextLayer(layer) ? layer : null
+          textLayer: isTextLayer(layer) ? layer : null,
+          depthHref: layer?.depthEnabled && layer.depthCutoutUrl ? layer.depthCutoutUrl : null
         });
       }
     } else {
@@ -221,6 +222,7 @@ export async function buildStandaloneSvg(
         frame: scene.frame,
         screen: scene.screen,
         floorReflection: scene.floorReflection,
+        depthHref: activeLayer?.depthEnabled && activeLayer.depthCutoutUrl ? activeLayer.depthCutoutUrl : null,
         opacity: activeLayer?.opacity,
         blendMode: activeLayer?.blendMode,
         textLayer: isTextLayer(activeLayer) ? activeLayer : null

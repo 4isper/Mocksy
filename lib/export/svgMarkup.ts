@@ -8,7 +8,7 @@ import { RENDER, resolveFrameStyle } from "@/lib/render/canvasDrawing";
 import { LAYER_ZOOM } from "@/lib/render/layerFilters";
 import { watermarkEdges } from "@/lib/render/watermark";
 import { overlayScaleFor } from "@/lib/render/overlayMetrics";
-import { screenChromeElements } from "@/lib/render/screenChrome";
+import { screenClockElements, screenOverlayElements } from "@/lib/render/screenChrome";
 import { browserUrlSvg } from "@/lib/render/browserChrome";
 import { PATTERN_TILES } from "@/lib/render/sceneBackground";
 import { escapeMarkup, round2 } from "@/lib/export/markupUtils";
@@ -39,6 +39,9 @@ export interface SvgFrameGroup {
   cutout?: { x: number; y: number; w: number; h: number; rx: number; power?: number } | null;
   /** URL for the browser frame's address bar, drawn above the skin. */
   browserUrl?: string | null;
+  /** Depth-effect subject cutout (transparent PNG data URL) for the layer,
+   *  or null. Painted over the lock clock with the wallpaper's geometry. */
+  depthHref?: string | null;
   /** Per-frame media fill behavior; defaults to the layer's when omitted. */
   mediaFit?: "cover" | "contain";
   offsetX?: number;
@@ -227,13 +230,38 @@ function frameGroupMarkup(scene: EditorScene, group: SvgFrameGroup, index: numbe
     media = `<g opacity="${alpha}">${media}</g>`;
   }
 
+  // Depth-effect subject over the lock clock (iOS depth effect): the same
+  // geometry as the wallpaper (same aspect by construction) with the layer
+  // opacity but no blend, mirroring the preview and canvas export.
+  let depthMarkup = "";
+  if (group.depthHref) {
+    let subject =
+      `<image href="${group.depthHref}" x="${num(dx)}" y="${num(dy)}" width="${num(dw)}" height="${num(dh)}"/>`;
+    if (group.rotation) {
+      subject =
+        `<g transform="rotate(${num(group.rotation)} ${num(assembly.innerX + assembly.innerW / 2)} ${num(assembly.innerY + assembly.innerH / 2)})">${subject}</g>`;
+    }
+    if (group.opacity != null && group.opacity !== 100) {
+      const alpha = Math.max(0, Math.min(1, group.opacity / 100));
+      subject = `<g opacity="${alpha}">${subject}</g>`;
+    }
+    depthMarkup = subject;
+  }
+
   // On-screen decoration in canvas space: the geometry is expressed in units
   // of the inner screen box, so just translate to its origin. Placed inside
   // the clip group so it stays under the device bezel and follows the radius.
+  // Split into the clock layer (under the depth subject) and the rest.
   const chromeScreen = group.screen ?? scene.screen;
+  const chromeOpts = { ...chromeScreen, os: chromeScreen.os ?? frameOs(group.frame) };
+  const chromeBox = `translate(${num(assembly.innerX)} ${num(assembly.innerY)})`;
+  const clockMarkup =
+    chromeScreen.enabled
+      ? `<g transform="${chromeBox}">${screenClockElements(chromeOpts, assembly.innerW, assembly.innerH, `sc-${index}`, group.frame)}</g>`
+      : "";
   const chromeMarkup =
     chromeScreen.enabled
-      ? `<g transform="translate(${num(assembly.innerX)} ${num(assembly.innerY)})">${screenChromeElements({ ...chromeScreen, os: chromeScreen.os ?? frameOs(group.frame) }, assembly.innerW, assembly.innerH, `sc-${index}`, group.frame)}</g>`
+      ? `<g transform="${chromeBox}">${screenOverlayElements(chromeOpts, assembly.innerW, assembly.innerH, `sc-${index}`, group.frame)}</g>`
       : "";
 
   const assemblyGroup: SvgFrameGroup = { ...group, box: assembly };
@@ -256,9 +284,9 @@ function frameGroupMarkup(scene: EditorScene, group: SvgFrameGroup, index: numbe
     ? tiltMatrixSvgRotated(scene, assembly, (group.orientation * Math.PI) / 180)
     : tiltMatrixSvg(scene, assembly);
   if (tilt) {
-    return `<g transform="${tilt}"><clipPath id="clip-t${index}">${groupClipRect(assemblyGroup)}</clipPath><g clip-path="url(#clip-t${index})">${media}${chromeMarkup}${glareMarkup}</g>${frameGroupInner(scene, assemblyGroup)}</g>`;
+    return `<g transform="${tilt}"><clipPath id="clip-t${index}">${groupClipRect(assemblyGroup)}</clipPath><g clip-path="url(#clip-t${index})">${media}${clockMarkup}${depthMarkup}${chromeMarkup}${glareMarkup}</g>${frameGroupInner(scene, assemblyGroup)}</g>`;
   }
-  let inner = `<g clip-path="url(#clip-${index})">${media}${chromeMarkup}${glareMarkup}</g>${frameGroupInner(scene, assemblyGroup)}`;
+  let inner = `<g clip-path="url(#clip-${index})">${media}${clockMarkup}${depthMarkup}${chromeMarkup}${glareMarkup}</g>${frameGroupInner(scene, assemblyGroup)}`;
   if (group.orientation) {
     // The clip must live inside the rotated group so its rect rotates with it.
     // Everything inside — media, chrome, clip AND the frame body/skin — is
@@ -266,7 +294,7 @@ function frameGroupMarkup(scene: EditorScene, group: SvgFrameGroup, index: numbe
     // single rotate(90°) turns the whole assembly exactly like the rotor.
     const cx = num(box.x + box.width / 2);
     const cy = num(box.y + box.height / 2);
-    inner = `<g transform="rotate(${num(group.orientation)} ${cx} ${cy})"><clipPath id="clip-o${index}">${groupClipRect(assemblyGroup)}</clipPath><g clip-path="url(#clip-o${index})">${media}${chromeMarkup}${glareMarkup}</g>${frameGroupInner(scene, assemblyGroup)}</g>`;
+    inner = `<g transform="rotate(${num(group.orientation)} ${cx} ${cy})"><clipPath id="clip-o${index}">${groupClipRect(assemblyGroup)}</clipPath><g clip-path="url(#clip-o${index})">${media}${clockMarkup}${depthMarkup}${chromeMarkup}${glareMarkup}</g>${frameGroupInner(scene, assemblyGroup)}</g>`;
   }
   return inner;
 }

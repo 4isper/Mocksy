@@ -15,6 +15,7 @@ export type SceneSlice = Pick<
   | "jumpToHistory"
   | "setMediaLoading"
   | "setRemovingBackground"
+  | "setGeneratingDepth"
   | "setMediaUploadError"
   | "setScenePalette"
   | "setExportScale"
@@ -119,6 +120,7 @@ export function createSceneSlice(set: EditorStoreSetter): SceneSlice {
       }),
     setMediaLoading: (loading) => set(loading ? {} : { isMediaLoading: false, mediaLoadingLayerId: null }),
     setRemovingBackground: (loading) => set({ isRemovingBackground: loading }),
+    setGeneratingDepth: (loading) => set({ isGeneratingDepth: loading }),
     setMediaUploadError: (msg) => {
       // Auto-clear the shared error so it doesn't linger until the next action,
       // matching the previous per-component auto-dismiss behaviour.

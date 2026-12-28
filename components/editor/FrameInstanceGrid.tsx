@@ -366,6 +366,19 @@ export function FrameInstanceGrid({
             >
               <FrameContent
                 css={instCss}
+                subject={
+                  layer && !layer.hidden && layer.depthEnabled && layer.depthCutoutUrl ? (
+                    <div style={{ ...instCss.mediaSlotStyle, pointerEvents: "none" }}>
+                      <img
+                        src={layer.depthCutoutUrl}
+                        alt=""
+                        aria-hidden
+                        draggable={false}
+                        style={{ ...instCss.mediaStyle }}
+                      />
+                    </div>
+                  ) : null
+                }
                 media={
                   layer?.mediaUrl ? (
                     (() => {

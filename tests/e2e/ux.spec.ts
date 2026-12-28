@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { clickToolbarAction, isMobileLayout, openRightTab } from "./helpers";
+import { clickToolbarAction, isMobileLayout, openRightTab, waitForHydration } from "./helpers";
 
 // E2E coverage for the UX features: full-screen preview, right-click context
 // menus, the "Surprise me" random style and the onboarding tour. Runs against
@@ -145,6 +145,7 @@ test.describe("onboarding tour", () => {
   test("opens from the command palette, walks steps and persists the seen flag", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("dialog")).toHaveCount(0); // not auto-opened under automation
+    await waitForHydration(page);
 
     await page.keyboard.press("ControlOrMeta+K");
     const paletteInput = page.getByPlaceholder("Type a command…");
@@ -176,6 +177,7 @@ test.describe("onboarding tour", () => {
     await page.goto("/");
     // Wait for hydration so the ⌘K handler is attached before pressing it.
     await expect(page.getByRole("dialog")).toHaveCount(0); // not auto-opened under automation
+    await waitForHydration(page);
     await page.keyboard.press("ControlOrMeta+K");
     await page.getByPlaceholder("Type a command…").fill("intro");
     await page.getByRole("option", { name: "Show the intro tour" }).first().click();

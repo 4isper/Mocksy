@@ -147,7 +147,8 @@ export async function recordCanvasToWebm(
   layerMedias?: Map<string, CanvasImageSource | null>,
   frameOverlays?: Map<string, CanvasImageSource | null>,
   activeLayerId: string | null = scene.activeLayerId,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  depthImages?: Map<string, CanvasImageSource | null>
 ) {
   // Annotations are drawn from the scene automatically; the background image
   // must be preloaded and passed in (the canvas renderer is synchronous).
@@ -192,7 +193,7 @@ export async function recordCanvasToWebm(
   // never been painted, which MediaRecorder would otherwise turn into an empty
   // blob (the "Recording produced no frames." guard below).
   try {
-    renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, { zoom: 1, offsetX: 0, offsetY: 0 }, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage);
+    renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, { zoom: 1, offsetX: 0, offsetY: 0 }, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage, depthImages);
   } catch {
     // The per-tick render runs again right after; a warm-up failure alone
     // must not abort the export.
@@ -386,7 +387,7 @@ export async function recordCanvasToWebm(
     try {
       const sampled = sampleVideoTransform(activeForCapture ?? scene.layers[0], 0);
       const transform: RenderTransform = { zoom: sampled.zoom, offsetX: sampled.x, offsetY: sampled.y };
-      renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, transform, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage);
+      renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, transform, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage, depthImages);
     } catch {
       // A render exception is still caught by the tick loop; don't abort here.
     }
@@ -483,21 +484,21 @@ export async function recordCanvasToWebm(
             const stopAt = typeof end === "number" && isFinite(end) && end > 0 ? end : Infinity;
             if (media.currentTime >= stopAt || elapsed >= duration) {
               media.pause();
-              renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, transform, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage);
+              renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, transform, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage, depthImages);
               requestFrame();
               recorder.stop();
               onProgress?.(100);
               return;
             }
           } else if (elapsed >= duration) {
-            renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, transform, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage);
+            renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, transform, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage, depthImages);
             requestFrame();
             recorder.stop();
             onProgress?.(100);
             return;
           }
 
-          renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, transform, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage);
+          renderMockupToCanvas(canvas, scene, activeForCapture?.hidden ? null : media, undefined, undefined, frameWidth, frameHeight, pixelRatio, transform, backgroundFill, overlay, backgroundImage, layerMedias, frameOverlays, activeLayerId, watermarkImage, depthImages);
           // Deliver exactly this painted frame to the recorder (frameRate-0
           // capture): one paint === one recorded frame, no compositor needed.
           requestFrame();
