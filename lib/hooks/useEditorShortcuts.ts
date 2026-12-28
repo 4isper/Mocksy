@@ -4,6 +4,7 @@ import { getCopiedObject, setCopiedObject } from "@/lib/state/editorClipboard";
 import { useShortcutsStore, effectiveCombo } from "@/lib/state/shortcutsStore";
 import { SHORTCUT_DEFS, eventMatchesCombo, eventLetter, eventBracket } from "@/lib/shortcuts/shortcutConfig";
 import { resolveZoomScale, stepZoomDirection, zoomAroundCenter } from "@/lib/render/previewViewport";
+import { clampOverlayPosition } from "@/lib/render/overlayBounds";
 import { useLiveAnnouncer } from "@/lib/state/liveAnnouncer";
 
 /** Steps the preview view zoom by one stop around the viewport center. */
@@ -258,8 +259,8 @@ export function useEditorShortcuts(actions: EditorShortcutActions): void {
           ArrowRight: [step, 0]
         };
         const [dx, dy] = dirs[event.key] ?? [0, 0];
-        const x = Math.max(0, Math.min(1, inst.x + dx));
-        const y = Math.max(0, Math.min(1, inst.y + dy));
+        const x = clampOverlayPosition(inst.x + dx);
+        const y = clampOverlayPosition(inst.y + dy);
         st.updateFrameInstance(id!, { x, y });
         return;
       }

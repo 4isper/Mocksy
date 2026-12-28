@@ -281,7 +281,11 @@ describe("AnnotationItem", () => {
   });
 
   describe("keyboard nudging and removal", () => {
-    function renderSelected(onUpdate: (id: string, patch: Partial<Annotation>) => void, onRemove = vi.fn()) {
+    function renderSelected(
+      onUpdate: (id: string, patch: Partial<Annotation>) => void,
+      onRemove = vi.fn(),
+      overrides: Partial<Annotation> = {}
+    ) {
       const canvas = document.createElement("div");
       Object.defineProperty(canvas, "clientWidth", { value: 1000, configurable: true });
       Object.defineProperty(canvas, "clientHeight", { value: 1000, configurable: true });
@@ -289,7 +293,7 @@ describe("AnnotationItem", () => {
       const onSelect = vi.fn();
       render(
         <AnnotationItem
-          annotation={makeAnnotation({ x: 0.2, y: 0.4, w: 0.3, h: 0.2 })}
+          annotation={makeAnnotation({ x: 0.2, y: 0.4, w: 0.3, h: 0.2, ...overrides })}
           selected
           canvasRef={canvasRef}
           onSelect={onSelect}
@@ -336,6 +340,24 @@ describe("AnnotationItem", () => {
       expect(onUpdate).toHaveBeenLastCalledWith("a1", { w: 0.3, h: expect.closeTo(0.21, 6) });
       fireEvent.keyDown(box, { key: "ArrowUp", altKey: true });
       expect(onUpdate).toHaveBeenLastCalledWith("a1", { w: 0.3, h: expect.closeTo(0.19, 6) });
+    });
+
+    it("clamps keyboard nudges to the overlay bounds", () => {
+      const onUpdate = vi.fn();
+      const { box } = renderSelected(onUpdate, vi.fn(), { x: -1, y: 2 });
+      fireEvent.keyDown(box, { key: "ArrowLeft" });
+      expect(onUpdate).toHaveBeenLastCalledWith("a1", { x: -1, y: 2 });
+      fireEvent.keyDown(box, { key: "ArrowDown" });
+      expect(onUpdate).toHaveBeenLastCalledWith("a1", { x: -1, y: 2 });
+    });
+
+    it("clamps Alt+arrow resizes to the overlay size bounds", () => {
+      const onUpdate = vi.fn();
+      const { box } = renderSelected(onUpdate, vi.fn(), { w: 2, h: -2 });
+      fireEvent.keyDown(box, { key: "ArrowRight", altKey: true });
+      expect(onUpdate).toHaveBeenLastCalledWith("a1", { w: 2, h: -2 });
+      fireEvent.keyDown(box, { key: "ArrowUp", altKey: true });
+      expect(onUpdate).toHaveBeenLastCalledWith("a1", { w: 2, h: -2 });
     });
 
     it("removes the annotation with Delete and Backspace", () => {

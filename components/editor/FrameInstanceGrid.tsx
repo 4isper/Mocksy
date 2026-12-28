@@ -4,13 +4,14 @@ import { useRef, useCallback, useState } from "react";
 import type { CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import type { EditorScene, FrameInstance, MediaLayer } from "@/lib/types/editor";
-import { frameInstanceHalfExtents, frameInstAr, getFrameSpec } from "@/lib/render/frames";
+import { frameInstanceHalfExtents, frameInstAr, getFrameSpec, clampFrameScale } from "@/lib/render/frames";
 import { isVideoLayer } from "@/lib/render/mediaKind";
 import { buildTextLayerSvg, isTextLayer } from "@/lib/render/layerText";
 import { buildEntranceAnimationCss, buildEntranceKeyframesStyle, type SceneCss } from "@/lib/render/mockupRenderer";
 import { useEditorStore } from "@/lib/state/editorStore";
 import { resolveZoomScale } from "@/lib/render/previewViewport";
 import { snapToGrid } from "@/lib/render/grid";
+import { clampOverlayPosition } from "@/lib/render/overlayBounds";
 import { snapCenteredBox, type GuideLine, type NormBox } from "@/lib/render/annotationAlign";
 import { tiltCss } from "@/lib/render/tilt";
 import { FrameContent } from "@/components/editor/FrameContent";
@@ -156,8 +157,8 @@ export function FrameInstanceGrid({
       const dx = dxPx / canvasRect.width / ds.viewScale;
       const dy = dyPx / canvasRect.height / ds.viewScale;
 
-      let nextX = Math.max(0, Math.min(1, ds.initialInstX + dx));
-      let nextY = Math.max(0, Math.min(1, ds.initialInstY + dy));
+      let nextX = clampOverlayPosition(ds.initialInstX + dx);
+      let nextY = clampOverlayPosition(ds.initialInstY + dy);
 
       if (e.shiftKey) {
         // Free move: no grid snap, no smart guides.
@@ -175,8 +176,8 @@ export function FrameInstanceGrid({
           const half = frameInstanceHalfExtents(inst, scene.customFrame, scene.aspectRatio);
           const others = scene.frameInstances.filter((fi) => fi.id !== ds.id).map(instanceBox);
           const snapped = snapCenteredBox({ x: nextX, y: nextY, halfW: half.w, halfH: half.h }, others);
-          nextX = Math.max(0, Math.min(1, snapped.x));
-          nextY = Math.max(0, Math.min(1, snapped.y));
+          nextX = clampOverlayPosition(snapped.x);
+          nextY = clampOverlayPosition(snapped.y);
           onGuides?.(snapped.guides);
         }
       }
@@ -234,7 +235,7 @@ export function FrameInstanceGrid({
 
       const dxPx = e.clientX - rs.startX;
       const factor = 2;
-      const nextScale = Math.max(0.05, Math.min(1.0, rs.initialScale + ((dxPx / canvasRect.width) * factor) / rs.viewScale));
+      const nextScale = clampFrameScale(rs.initialScale + ((dxPx / canvasRect.width) * factor) / rs.viewScale);
 
       updateFrameInstance(instId, { scale: nextScale }, true);
     },
@@ -298,12 +299,12 @@ export function FrameInstanceGrid({
               const [dx, dy] = dirs[e.key] ?? [0, 0];
               if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                 // Shift+vertical arrows resize (scale) the frame instance.
-                const nextScale = Math.max(0.05, Math.min(1, inst.scale + (e.key === "ArrowUp" ? step : -step)));
+                const nextScale = clampFrameScale(inst.scale + (e.key === "ArrowUp" ? step : -step));
                 updateFrameInstance(inst.id, { scale: nextScale });
                 return;
               }
-              const nextX = Math.max(0, Math.min(1, inst.x + dx));
-              const nextY = Math.max(0, Math.min(1, inst.y + dy));
+              const nextX = clampOverlayPosition(inst.x + dx);
+              const nextY = clampOverlayPosition(inst.y + dy);
               updateFrameInstance(inst.id, { x: nextX, y: nextY });
             }}
             onPointerDown={(e) => handlePointerDown(e, inst.id)}

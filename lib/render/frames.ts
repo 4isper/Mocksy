@@ -275,6 +275,16 @@ export function frameInstAr(
   return rH / rW;
 }
 
+/** Frame instance scale bounds (fraction of the canvas width): the same range
+ *  the editor's scale slider, drag-resize and scene normalization share. */
+export const FRAME_SCALE_MIN = 0.1;
+export const FRAME_SCALE_MAX = 3;
+
+/** Clamps a frame instance scale into [FRAME_SCALE_MIN, FRAME_SCALE_MAX]. */
+export function clampFrameScale(value: number): number {
+  return Math.max(FRAME_SCALE_MIN, Math.min(FRAME_SCALE_MAX, value));
+}
+
 /** Box of a frame instance as fractions of the canvas width (w) and height
  *  (h), honoring landscape rotation. The two fractions relate to DIFFERENT
  *  axes, so a rotated box does not simply trade places: physically the box's

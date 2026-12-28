@@ -206,11 +206,22 @@ describe("FrameInstanceList", () => {
         reorderFrameInstances={vi.fn()}
       />
     );
-    fireEvent.change(screen.getByRole("slider", { name: "editor.frameX" }), { target: { value: "0.4" } });
+    const xSlider = screen.getByRole("slider", { name: "editor.frameX" });
+    const ySlider = screen.getByRole("slider", { name: "editor.frameY" });
+    const scaleSlider = screen.getByRole("slider", { name: "editor.frameScale" });
+    // Frame positions share the overlay bounds (objects may leave the canvas).
+    expect(xSlider).toHaveAttribute("min", "-1");
+    expect(xSlider).toHaveAttribute("max", "2");
+    expect(ySlider).toHaveAttribute("min", "-1");
+    expect(ySlider).toHaveAttribute("max", "2");
+    // Scale matches the drag-resize and normalization range.
+    expect(scaleSlider).toHaveAttribute("min", "0.1");
+    expect(scaleSlider).toHaveAttribute("max", "3");
+    fireEvent.change(xSlider, { target: { value: "0.4" } });
     expect(updateFrameInstance).toHaveBeenCalledWith("f1", { x: 0.4 }, "frameSlider:f1:x");
-    fireEvent.change(screen.getByRole("slider", { name: "editor.frameY" }), { target: { value: "0.6" } });
+    fireEvent.change(ySlider, { target: { value: "0.6" } });
     expect(updateFrameInstance).toHaveBeenCalledWith("f1", { y: 0.6 }, "frameSlider:f1:y");
-    fireEvent.change(screen.getByRole("slider", { name: "editor.frameScale" }), { target: { value: "2" } });
+    fireEvent.change(scaleSlider, { target: { value: "2" } });
     expect(updateFrameInstance).toHaveBeenCalledWith("f1", { scale: 2 }, "frameSlider:f1:scale");
   });
 
