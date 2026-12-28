@@ -461,8 +461,9 @@ describe("buildSvgMarkup", () => {
     expect(markup).toContain('text-anchor="middle"');
     expect(markup).toContain('font-style="italic"');
     expect(markup).toContain('fill="none" stroke="#ffff00" stroke-width="3"');
-    expect(markup).toContain('<line x1="80" y1="180" x2="400" y2="300"');
-    expect(markup).toContain('<polygon points="');
+    // The shaft stops at the arrowhead's base; the polygon tip sits on the end point.
+    expect(markup).toContain('<line x1="80" y1="180" x2="388.2" y2="295.57"');
+    expect(markup).toContain('<polygon points="400,300 ');
   });
 
   it("embeds font-face CSS in the defs when provided", () => {

@@ -10,6 +10,7 @@ import { drawBrowserUrl } from "@/lib/render/browserChrome";
 import { CORNER_POWER_CIRCLE, traceSquirclePath } from "@/lib/render/squircle";
 import { annotationCanvasGradient } from "@/lib/render/annotationGradient";
 import { annotationFont, annotationTextLines } from "@/lib/render/annotationText";
+import { ARROW_HEAD, computeArrowHeadGeometry } from "@/lib/render/annotationArrow";
 import { overlayScaleFor } from "@/lib/render/overlayMetrics";
 
 export const RENDER = {
@@ -33,7 +34,7 @@ export const RENDER = {
   annoShadowOffsetY: 1,
   watermarkInset: 16,
   lineHeightMultiplier: 1.2,
-  arrowHead: 14,
+  arrowHead: ARROW_HEAD,
   minZoom: 0.01,
   /** Floor reflection: alpha at the device's bottom edge (fades to 0). */
   reflectionOpacity: 0.28,
@@ -191,10 +192,7 @@ export function drawAnnotations(
       const startY = a.y * height;
       const endX = (a.x + a.w) * width;
       const endY = (a.y + a.h) * height;
-      const angle = Math.atan2(endY - startY, endX - startX);
-      const head = RENDER.arrowHead * s;
-      const a1 = angle + Math.PI - 0.45;
-      const a2 = angle + Math.PI + 0.45;
+      const head = computeArrowHeadGeometry(startX, startY, endX, endY, a.strokeWidth, s);
       const arrowGrad = annotationCanvasGradient(ctx, a, startX, startY, endX - startX, endY - startY);
       if (arrowGrad) {
         ctx.strokeStyle = arrowGrad;
@@ -209,12 +207,14 @@ export function drawAnnotations(
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(startX, startY);
-      ctx.lineTo(endX, endY);
+      // Stop at the head's base: a round cap at the tip would poke past the
+      // arrowhead apex.
+      ctx.lineTo(head.shaftEndX, head.shaftEndY);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(endX, endY);
-      ctx.lineTo(endX + head * Math.cos(a1), endY + head * Math.sin(a1));
-      ctx.lineTo(endX + head * Math.cos(a2), endY + head * Math.sin(a2));
+      ctx.lineTo(head.p1x, head.p1y);
+      ctx.lineTo(head.p2x, head.p2y);
       ctx.closePath();
       ctx.fill();
     }

@@ -10,6 +10,7 @@ import { escapeMarkup, round2 } from "@/lib/export/markupUtils";
 import { collectOverlayClipDefs } from "@/lib/render/squircle";
 import { annotationGradientCSS } from "@/lib/render/annotationGradient";
 import { annotationTextLines } from "@/lib/render/annotationText";
+import { computeArrowHeadGeometry } from "@/lib/render/annotationArrow";
 
 const UNITLESS = new Set(["opacity", "zIndex", "flexGrow", "flexShrink", "aspectRatio", "fontWeight", "lineHeight", "tabSize"]);
 
@@ -96,21 +97,18 @@ function annotationsHtml(scene: EditorScene, arW: number, arH: number): string {
       const sy = a.y * arH;
       const ex = (a.x + a.w) * arW;
       const ey = (a.y + a.h) * arH;
-      const angle = Math.atan2(ey - sy, ex - sx);
       // The SVG's viewBox is in artboard-ratio units (arW × arH), so all
       // reference-px sizes (annotation stroke, arrowhead) must be converted:
       // 1 reference px = arW / 800 viewBox units (the canvas export scales
       // chrome by canvasWidth/800). Without this, a 4px stroke renders as
       // tens of px wide once the SVG stretches over the stage.
       const unitsPerRefPx = arW / 800;
-      const head = RENDER.arrowHead * unitsPerRefPx;
       const strokeUnits = Math.max(0.5 * unitsPerRefPx, a.strokeWidth * unitsPerRefPx);
-      const a1 = angle + Math.PI - 0.45;
-      const a2 = angle + Math.PI + 0.45;
-      const p1x = num(ex + head * Math.cos(a1));
-      const p1y = num(ey + head * Math.sin(a1));
-      const p2x = num(ex + head * Math.cos(a2));
-      const p2y = num(ey + head * Math.sin(a2));
+      const head = computeArrowHeadGeometry(sx, sy, ex, ey, a.strokeWidth, unitsPerRefPx);
+      const p1x = num(head.p1x);
+      const p1y = num(head.p1y);
+      const p2x = num(head.p2x);
+      const p2y = num(head.p2y);
       const gradCSS = annotationGradientCSS(a);
       const strokeColor = gradCSS ? `url(#html-anno-grad-${i})` : a.color;
       const gradDef = gradCSS ? (() => {
@@ -125,7 +123,7 @@ function annotationsHtml(scene: EditorScene, arW: number, arH: number): string {
         const y2 = (50 + Math.sin(rad) * 50).toFixed(1);
         return `<linearGradient id="html-anno-grad-${i}" x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%"><stop offset="0%" stop-color="${a.gradientFrom}"/>${a.gradientVia ? `<stop offset="50%" stop-color="${a.gradientVia}"/>` : ""}<stop offset="100%" stop-color="${a.gradientTo}"/></linearGradient>`;
       })() : "";
-      out += `<svg class="anno" viewBox="0 0 ${num(arW)} ${num(arH)}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="position:absolute;inset:0">${gradDef ? `<defs>${gradDef}</defs>` : ""}<line x1="${num(sx)}" y1="${num(sy)}" x2="${num(ex)}" y2="${num(ey)}" stroke="${strokeColor}" stroke-width="${num(strokeUnits)}" stroke-linecap="round"/><polygon points="${num(ex)},${num(ey)} ${p1x},${p1y} ${p2x},${p2y}" fill="${strokeColor}"/></svg>`;
+      out += `<svg class="anno" viewBox="0 0 ${num(arW)} ${num(arH)}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="position:absolute;inset:0">${gradDef ? `<defs>${gradDef}</defs>` : ""}<line x1="${num(sx)}" y1="${num(sy)}" x2="${num(head.shaftEndX)}" y2="${num(head.shaftEndY)}" stroke="${strokeColor}" stroke-width="${num(strokeUnits)}" stroke-linecap="round"/><polygon points="${num(ex)},${num(ey)} ${p1x},${p1y} ${p2x},${p2y}" fill="${strokeColor}"/></svg>`;
     }
   }
   return out;

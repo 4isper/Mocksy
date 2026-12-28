@@ -228,6 +228,21 @@ describe("drawAnnotations", () => {
     expect(ctx.fill).toHaveBeenCalled();
   });
 
+  it("stops the arrow shaft at the arrowhead base instead of the tip", () => {
+    const ctx = mockCtx();
+    const annotations: Annotation[] = [
+      { id: "a1", type: "arrow", x: 0.1, y: 0.1, w: 0.5, h: 0, text: "", color: "#0000ff", strokeWidth: 4, fontSize: 0 }
+    ];
+    drawAnnotations(ctx, annotations, 800, 600);
+    // Shaft from (80, 60) ends at the head base: tip (480, 60) minus 14*cos(0.45).
+    const lineTo = (ctx.lineTo as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    expect(lineTo[0]).toBeCloseTo(480 - 14 * Math.cos(0.45));
+    expect(lineTo[1]).toBeCloseTo(60);
+    // The head triangle still starts at the tip.
+    const moveTo = (ctx.moveTo as ReturnType<typeof vi.fn>).mock.calls;
+    expect(moveTo[1]).toEqual([480, 60]);
+  });
+
   it("draws circle annotations with ellipse and stroke", () => {
     const ctx = mockCtx();
     const annotations: Annotation[] = [

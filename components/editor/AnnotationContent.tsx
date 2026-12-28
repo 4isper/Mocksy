@@ -200,14 +200,14 @@ export function AnnotationContent({
   // arrow
   const bw = Math.abs(annotation.w) || 1e-4;
   const bh = Math.abs(annotation.h) || 1e-4;
-  const { startX, startY, endX, endY, points } = computeArrowGeometry(annotation, size.w, size.h, bx, by, scale);
+  const { startX, startY, endX, endY, shaftEndX, shaftEndY, points } = computeArrowGeometry(annotation, size.w, size.h, bx, by, scale);
   const gradId = `anno-grad-${annotation.id}`;
   const grad = annotationSvgGradientDef(annotation, gradId, 0, 0, bw * (size.w || 1), bh * (size.h || 1));
   const strokeColor = grad ? grad.ref : annotation.color;
   return (
     <svg className={annotationPreviewAnimation(annotation)?.className} width={bw * (size.w || 1)} height={bh * (size.h || 1)} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
       {grad ? <defs dangerouslySetInnerHTML={{ __html: grad.def }} /> : null}
-      <line pathLength={1} x1={startX} y1={startY} x2={endX} y2={endY} stroke={strokeColor} strokeWidth={Math.max(0.5, annotation.strokeWidth * scale)} strokeLinecap="round" />
+      <line pathLength={1} x1={startX} y1={startY} x2={shaftEndX} y2={shaftEndY} stroke={strokeColor} strokeWidth={Math.max(0.5, annotation.strokeWidth * scale)} strokeLinecap="round" />
       <polygon points={points} fill={strokeColor} />
     </svg>
   );

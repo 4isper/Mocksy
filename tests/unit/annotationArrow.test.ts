@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeArrowGeometry } from "@/lib/render/annotationArrow";
+import {
+  ARROW_HEAD,
+  arrowHeadSize,
+  computeArrowGeometry,
+  computeArrowHeadGeometry
+} from "@/lib/render/annotationArrow";
 import type { Annotation } from "@/lib/types/editor";
 
 function arrow(overrides: Partial<Annotation> = {}): Annotation {
@@ -46,5 +51,37 @@ describe("computeArrowGeometry", () => {
     expect(g.startY).toBeCloseTo(0.2);
     expect(g.endX).toBeCloseTo(0.5);
     expect(g.endY).toBeCloseTo(0.5);
+  });
+
+  it("stops the shaft at the arrowhead base so its round cap never pokes past the tip", () => {
+    // Horizontal 400px arrow, strokeWidth 2 -> head 14, base 14*cos(0.45) behind the tip.
+    const g = computeArrowGeometry(arrow({ w: 0.4, h: 0, strokeWidth: 2 }), 1000, 1000, 0.1, 0.2);
+    expect(g.endX).toBeCloseTo(400);
+    expect(g.endY).toBeCloseTo(0);
+    expect(g.shaftEndX).toBeCloseTo(400 - ARROW_HEAD * Math.cos(0.45));
+    expect(g.shaftEndY).toBeCloseTo(0);
+    // The head triangle still anchors its tip at the end point.
+    expect(g.points.startsWith("400,0 ")).toBe(true);
+  });
+
+  it("clamps the shaft to the start point when the arrow is shorter than its head", () => {
+    const g = computeArrowHeadGeometry(0, 0, 5, 0, 4, 1);
+    expect(g.shaftEndX).toBeCloseTo(0);
+    expect(g.shaftEndY).toBeCloseTo(0);
+  });
+});
+
+describe("arrowHeadSize", () => {
+  it("keeps the 14px head for thin shafts and grows it with thick strokes", () => {
+    expect(arrowHeadSize(1)).toBe(14);
+    expect(arrowHeadSize(4)).toBe(14);
+    expect(arrowHeadSize(10)).toBeCloseTo(32);
+  });
+
+  it("scales the head wings with the overlay scale", () => {
+    const g = computeArrowHeadGeometry(0, 0, 100, 0, 4, 2);
+    // Base corners sit `head` px from the tip on either side of the axis.
+    expect(Math.hypot(g.p1x - 100, g.p1y)).toBeCloseTo(28);
+    expect(Math.hypot(g.p2x - 100, g.p2y)).toBeCloseTo(28);
   });
 });
