@@ -47,3 +47,16 @@ export async function clickToolbarAction(page: Page, label: RegExp): Promise<voi
   await page.getByRole("button", { name: /More actions/ }).click();
   await page.getByRole("menuitem", { name: label }).click();
 }
+
+// Waits until React has hydrated the editor and its global keyboard listeners
+// are attached. `goto` resolves on the load event, which can fire before
+// hydration finishes on a slow runner — a shortcut pressed at that moment is
+// lost and the test then waits out its full timeout. ThemeProvider applies the
+// light/dark class to <html> in its mount effect, and child effects (the
+// editor's keydown listener) run before it, so the class is a reliable
+// "hydrated" signal.
+export async function waitForHydration(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => document.documentElement.classList.contains("dark") || document.documentElement.classList.contains("light")
+  );
+}

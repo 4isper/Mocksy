@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { clickToolbarAction, openRightPanel, openRightTab } from "./helpers";
+import { clickToolbarAction, openRightPanel, openRightTab, waitForHydration } from "./helpers";
 
 // Accessibility audit of the editor shell and its interactive surfaces. Runs
 // on the chromium project only (desktop viewport); the mobile layout shares
@@ -67,6 +67,7 @@ test.describe("a11y", () => {
   test("shortcuts dialog has no critical violations", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("#preview-canvas")).toBeVisible();
+    await waitForHydration(page);
     await page.keyboard.press("Shift+Slash");
     await expect(page.getByRole("dialog", { name: /Keyboard shortcuts/ })).toBeVisible();
 
@@ -111,6 +112,7 @@ test.describe("a11y", () => {
   test("modals trap focus", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("#preview-canvas")).toBeVisible();
+    await waitForHydration(page);
     await page.keyboard.press("Shift+Slash");
     const dialog = page.getByRole("dialog", { name: /Keyboard shortcuts/ });
     await expect(dialog).toBeVisible();

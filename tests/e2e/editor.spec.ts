@@ -590,12 +590,14 @@ test("grid overlay toggles from the preview chip", async ({ page }) => {
   await page.getByLabel("Grid", { exact: true }).click();
   const overlay = page.locator("[data-grid-overlay]");
   await expect(overlay).toHaveCount(1);
-  // 12 divisions by default -> 8.3333% cells (computed as one size per gradient layer).
-  await expect(overlay).toHaveCSS("background-size", "8.33333% 8.33333%, 8.33333% 8.33333%");
+  // 12 divisions by default -> 8.3333% cells. One background-size value is
+  // set and applies to both gradient layers; current Chromium serializes the
+  // computed value once instead of repeating it per layer.
+  await expect(overlay).toHaveCSS("background-size", "8.33333% 8.33333%");
 
   // Switching density resizes the cells.
   await page.getByRole("combobox", { name: "Grid lines" }).selectOption("8");
-  await expect(overlay).toHaveCSS("background-size", "12.5% 12.5%, 12.5% 12.5%");
+  await expect(overlay).toHaveCSS("background-size", "12.5% 12.5%");
 
   // Toggling off removes the overlay.
   await page.getByLabel("Grid", { exact: true }).click();
