@@ -78,13 +78,16 @@ jobs:
 
   e2e-tests:
     name: E2E (Playwright)
-    # macOS runner: Linux headless chromium with SwiftShader doesn't deliver
-    # canvas.captureStream() frames reliably, which breaks the video export
-    # tests there. macOS is slow but works; retries absorb its speed variance.
+    # Ubuntu runner: the macOS pin existed only for the video export tests —
+    # Linux headless chromium with SwiftShader doesn't deliver
+    # canvas.captureStream() frames reliably, which broke MediaRecorder
+    # exports there. Those tests are tagged @video and live in the e2e-video
+    # job; the smoke suite (PNG/WebP/SVG/HTML exports, canvas rendering) has
+    # no such dependency, and ubuntu-latest avoids the macOS runner queue.
     # This is the PR smoke suite: the 9 @video export tests drive
     # MediaRecorder + the 32MB FFmpeg WASM (180s timeout each, up to 12 min
     # per failing test with retries), so they live in the e2e-video job.
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     needs: [lint-and-typecheck, unit-tests]
     timeout-minutes: 25
     env:
@@ -103,7 +106,8 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browsers
-        run: npx playwright install chromium
+        # --with-deps pulls the system libraries headless chromium needs on Ubuntu.
+        run: npx playwright install --with-deps chromium
 
       - name: Build Next.js app
         run: npm run build
@@ -130,7 +134,9 @@ jobs:
   e2e-video:
     name: E2E video export (Playwright)
     # Slow, timing-sensitive suite (MediaRecorder + 32MB FFmpeg WASM, 180s
-    # timeout per test). Disabled for now — it never passed reliably on CI.
+    # timeout per test). Kept on macOS: Linux headless chromium with
+    # SwiftShader doesn't deliver canvas.captureStream() frames reliably.
+    # Disabled for now — it never passed reliably on CI.
     # Re-enable by restoring:
     #   if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     if: false
