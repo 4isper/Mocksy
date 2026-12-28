@@ -75,6 +75,7 @@ Free browser-based mockup editor (Next.js 16 + React 19 + TypeScript). Media is 
 - **Live preview**: `lib/render/mockupRenderer.ts` → CSS.
 - **Canvas export**: `lib/render/renderMockup.ts` → 2D canvas.
 - **Video export**: `lib/render/videoComposer.ts` → keyframes → `MediaRecorder` + `@ffmpeg/ffmpeg` for WebM→MP4.
+- **Chrome overlays** (`lib/render/drawOps.ts` + `lib/render/chrome/*`): each scene builder (`buildChromeScene` in `chrome/scene.ts`, `buildBrowserChromeScene` in `browserChrome.ts`) describes its overlay once as a flat `ChromeOp[]` list (`rect` / `circle` / `path` / `text` / `vgrad` / `clip`); the shared `chromeOpsToSvg` serializes it for the preview and SVG/HTML/PDF export, `paintChromeOps` replays the same list on canvas for PNG/video. Screen chrome is split one module per section (`shortcuts`, `home`, `statusBar`, `clock`, `notifications`, `nowPlaying`, `bottom`), with `resolvers.ts` / `constants.ts` / `glyphs.ts` / `grid.ts` shared; `screenChrome.ts` is the public facade. Never draw chrome directly in a backend — add an op kind or a section helper instead, so preview and exports can't drift.
 - **3D tilt** (`scene.tiltX`/`tiltY`, ±25°): one shared projection in `lib/render/tilt.ts` keeps every renderer in sync — CSS preview/HTML use `perspective(1200px) rotateX(tiltY) rotateY(tiltX)` (`tiltCss`), canvas exports warp the flat composite through `projectTiltedRect` + `drawTiltedQuad`, and SVG (no perspective) uses the affine `tiltMatrixSvg`. When adding a renderer, reuse `tilt.ts` — never reimplement the projection.
 
 ## Export
