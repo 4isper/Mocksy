@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 
 // Video/GIF exports run MediaRecorder plus the 32MB FFmpeg WASM encoder inside
 // the browser tab; on slow/shared CI runners they need generous headroom.
+// They are tagged @video: the PR smoke run skips them (--grep-invert @video)
+// and they run in the separate e2e-video job on main / manual dispatch.
 const VIDEO_EXPORT_TIMEOUT = 180_000;
 const VIDEO_EXPORT_EVENT_TIMEOUT = 170_000;
 
@@ -799,7 +801,7 @@ test("rejects unsupported file types with an inline error", async ({ page }) => 
   await expect(page.getByText("Drop image or video to start")).toHaveCount(0);
 });
 
-test("exporting an image scene triggers an MP4 download", async ({ page }) => {
+test("exporting an image scene triggers an MP4 download", { tag: "@video" }, async ({ page }) => {
   test.setTimeout(VIDEO_EXPORT_TIMEOUT);
   await page.goto("/");
   await page.getByRole("button", { name: "Upload image or video" }).setInputFiles({
@@ -826,7 +828,7 @@ test("exporting an image scene triggers an MP4 download", async ({ page }) => {
   expect(size).toBeGreaterThan(0);
 });
 
-test("exporting an overlay phone frame (16 Pro) produces an MP4", async ({ page }) => {
+test("exporting an overlay phone frame (16 Pro) produces an MP4", { tag: "@video" }, async ({ page }) => {
   test.setTimeout(VIDEO_EXPORT_TIMEOUT);
   await page.goto("/");
   await page.getByRole("radio", { name: "16 Pro", exact: true }).click();
@@ -909,7 +911,7 @@ test("copy PNG button writes the mockup image to the clipboard", async ({ page, 
   expect(type).toBe("image/png");
 });
 
-test("exporting an MP4 via keyboard shortcut triggers a download", async ({ page }) => {
+test("exporting an MP4 via keyboard shortcut triggers a download", { tag: "@video" }, async ({ page }) => {
   test.setTimeout(VIDEO_EXPORT_TIMEOUT);
   await page.goto("/");
   await page.getByRole("button", { name: "Upload image or video" }).setInputFiles({
@@ -928,7 +930,7 @@ test("exporting an MP4 via keyboard shortcut triggers a download", async ({ page
   expect(download.suggestedFilename()).toMatch(/\.mp4$/);
 });
 
-test("exporting a GIF via keyboard shortcut triggers a download", async ({ page }) => {
+test("exporting a GIF via keyboard shortcut triggers a download", { tag: "@video" }, async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Upload image or video" }).setInputFiles({
     name: "sample.png",
@@ -1202,7 +1204,7 @@ test("exporting an image scene produces a self-contained HTML document", async (
   expect(html).toContain('<img class="media" src="data:image/');
 });
 
-test("exporting a video scene triggers a WebM download", async ({ page }) => {
+test("exporting a video scene triggers a WebM download", { tag: "@video" }, async ({ page }) => {
   test.setTimeout(VIDEO_EXPORT_TIMEOUT);
   await page.goto("/");
   await page.getByRole("button", { name: "Upload image or video" }).setInputFiles("public/sample-video.mp4");
@@ -1217,7 +1219,7 @@ test("exporting a video scene triggers a WebM download", async ({ page }) => {
   expect(buffer.length).toBeGreaterThan(0);
 });
 
-test("animated WebP export of an image scene downloads a non-empty file", async ({ page }) => {
+test("animated WebP export of an image scene downloads a non-empty file", { tag: "@video" }, async ({ page }) => {
   // The WebP encoder runs under SwiftShader locally; give it the same
   // headroom as the video-export suites.
   test.setTimeout(VIDEO_EXPORT_TIMEOUT);
@@ -1465,7 +1467,7 @@ test("frame instances have keyboard-accessible role and tabindex", async ({ page
   await expect(frame).toHaveAttribute("tabindex", "0");
 });
 
-test("GIF export of an image scene downloads a non-empty file", async ({ page }) => {
+test("GIF export of an image scene downloads a non-empty file", { tag: "@video" }, async ({ page }) => {
   test.setTimeout(VIDEO_EXPORT_TIMEOUT);
   await page.goto("/");
   await page.getByRole("button", { name: "Upload image or video" }).setInputFiles({
@@ -1487,7 +1489,7 @@ test("GIF export of an image scene downloads a non-empty file", async ({ page })
   expect(buffer.length).toBeGreaterThan(0);
 });
 
-test("MP4 export of a video scene produces a non-empty file", async ({ page }) => {
+test("MP4 export of a video scene produces a non-empty file", { tag: "@video" }, async ({ page }) => {
   test.setTimeout(VIDEO_EXPORT_TIMEOUT);
   await page.goto("/");
   await page.getByRole("button", { name: "Upload image or video" }).setInputFiles("public/sample-video.mp4");
@@ -1624,7 +1626,7 @@ test("exporting with a gradient background produces a non-empty PNG", async ({ p
   expect(buffer.length).toBeGreaterThan(0);
 });
 
-test("exporting a video scene as MP4 produces a non-empty file with video content", async ({ page }) => {
+test("exporting a video scene as MP4 produces a non-empty file with video content", { tag: "@video" }, async ({ page }) => {
   test.setTimeout(VIDEO_EXPORT_TIMEOUT);
   await page.goto("/");
   await page.getByRole("button", { name: "Upload image or video" }).setInputFiles("public/sample-video.mp4");

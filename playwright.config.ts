@@ -5,8 +5,10 @@ export default defineConfig({
   timeout: 60_000,
   // Retry flaky browser tests on CI (video/GIF exports are timing-sensitive
   // and GitHub-hosted macOS runners vary wildly in speed); keep local runs
-  // single-shot for fast iteration.
-  retries: process.env.CI ? 3 : 0,
+  // single-shot for fast iteration. The PR smoke job overrides this with
+  // PW_RETRIES=1: its tests don't drive the WASM encoder, so retrying three
+  // times only hides real failures and stretches the run.
+  retries: process.env.PW_RETRIES !== undefined ? Number(process.env.PW_RETRIES) : process.env.CI ? 3 : 0,
   expect: { timeout: 15_000 },
   use: {
     baseURL: process.env.BASE_URL ?? "http://localhost:3000"
