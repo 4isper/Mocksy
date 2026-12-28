@@ -9,6 +9,7 @@ import { RENDER } from "@/lib/render/canvasDrawing";
 import { escapeMarkup, round2 } from "@/lib/export/markupUtils";
 import { collectOverlayClipDefs } from "@/lib/render/squircle";
 import { annotationGradientCSS } from "@/lib/render/annotationGradient";
+import { annotationTextLines } from "@/lib/render/annotationText";
 
 const UNITLESS = new Set(["opacity", "zIndex", "flexGrow", "flexShrink", "aspectRatio", "fontWeight", "lineHeight", "tabSize"]);
 
@@ -72,7 +73,7 @@ function annotationsHtml(scene: EditorScene, arW: number, arH: number): string {
       const bgStyle = gradientCSS
         ? `;background:${gradientCSS};-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none`
         : a.bgColor ? `;background:${a.bgColor};padding:${a.bgPadding ?? 0}px;border-radius:${a.bgRadius ?? 0}px` : "";
-       out += `<div class="anno anno-text" style="left:${num(bx)}%;top:${num(by)}%;width:${num(bw)}%;font-size:${num(a.fontSize)}px;color:${textColor};font-family:${a.fontFamily ?? "Inter, system-ui, sans-serif"};font-weight:${weight};font-style:${style};text-align:${align}${bgStyle}">${escapeHtml(a.text)}</div>`;
+       out += `<div class="anno anno-text" style="left:${num(bx)}%;top:${num(by)}%;width:${num(bw)}%;font-size:${num(a.fontSize)}px;color:${textColor};font-family:${a.fontFamily ?? "Inter, system-ui, sans-serif"};font-weight:${weight};font-style:${style};text-align:${align}${bgStyle}">${annotationTextLines(a).map(escapeHtml).join("\n")}</div>`;
     } else     if (a.type === "rect") {
       const gradientCSS = annotationGradientCSS(a);
       const borderStyle = gradientCSS
@@ -321,7 +322,7 @@ ${backgroundCss}
 .anno-text {
   font-weight: 600;
   line-height: ${RENDER.lineHeightMultiplier};
-  white-space: pre-line;
+  white-space: pre;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 .wm {
@@ -499,7 +500,7 @@ ${backgroundCss}
 .anno-text {
   font-weight: 600;
   line-height: ${RENDER.lineHeightMultiplier};
-  white-space: pre-line;
+  white-space: pre;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 .wm {

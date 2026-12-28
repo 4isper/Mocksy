@@ -6,6 +6,8 @@ import type { Annotation } from "@/lib/types/editor";
 import { computeArrowGeometry } from "@/lib/render/annotationArrow";
 import { annotationPreviewAnimation } from "@/lib/render/annotationAnimation";
 import { annotationGradientCSS, annotationSvgGradientDef } from "@/lib/render/annotationGradient";
+import { annotationTextLines } from "@/lib/render/annotationText";
+import { OVERLAY_REFERENCE_WIDTH } from "@/lib/render/overlayMetrics";
 
 interface AnnotationContentProps {
   annotation: Annotation;
@@ -40,36 +42,50 @@ export function AnnotationContent({
 }: AnnotationContentProps): ReactNode {
   if (annotation.type === "text") {
     const gradientCSS = annotationGradientCSS(annotation);
+    const align = annotation.textAlign ?? "left";
+    // Text is laid out in reference pixels (the 800-wide artboard space the
+    // exporters lay out in) and scaled visually with a transform. Laying out
+    // at reference size keeps the browser's soft wrap identical to the
+    // canvas/SVG exporters — glyph advances hint wider at small rendered sizes,
+    // which would otherwise wrap a line in the preview that stays whole on
+    // export.
+    const refWidth = Math.abs(annotation.w) * OVERLAY_REFERENCE_WIDTH;
+    const padding = annotation.bgColor ? annotation.bgPadding ?? 0 : 0;
+    const lines = annotationTextLines(annotation);
+    const blockHeight = (lines.length * annotation.fontSize * 1.2 + padding * 2) * scale;
     const textStyle: CSSProperties = {
-      fontSize: annotation.fontSize * scale,
+      fontSize: annotation.fontSize,
       color: gradientCSS ? "transparent" : annotation.color,
       lineHeight: 1.2,
       fontWeight: annotation.fontWeight ?? "bold",
       fontStyle: annotation.fontStyle ?? "normal",
-      textAlign: annotation.textAlign ?? "left",
+      textAlign: align,
       fontFamily: annotation.fontFamily ?? "Inter, system-ui, sans-serif",
-      whiteSpace: "pre-wrap",
+      // Display renders the canonical wrapped lines with explicit breaks so the
+      // browser never re-wraps them at a different size than the exporters.
+      whiteSpace: "pre",
       textShadow: gradientCSS ? "none" : "0 1px 3px rgba(0,0,0,0.5)",
       background: gradientCSS
         ? `${gradientCSS}, ${annotation.bgColor ?? "transparent"}`
         : annotation.bgColor ?? undefined,
       backgroundClip: gradientCSS ? "text" : undefined,
       WebkitBackgroundClip: gradientCSS ? "text" : undefined,
-      padding: annotation.bgColor ? (annotation.bgPadding ?? 0) * scale : 0,
-      borderRadius: annotation.bgColor ? (annotation.bgRadius ?? 0) * scale : 0,
-      display: "inline-block"
+      padding,
+      borderRadius: annotation.bgColor ? annotation.bgRadius ?? 0 : 0,
+      display: "inline-block",
+      verticalAlign: "top"
     };
     // Double-click edits the text in place: the label becomes contentEditable
     // until it loses focus, then the edited value is committed back to the
     // scene. Pointer-down must not start a drag while editing.
-    return editing ? (
+    const body = editing ? (
       <div
         ref={editRef as React.RefObject<HTMLDivElement>}
         contentEditable
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"
-        style={{ ...textStyle, outline: "none", minWidth: 24, cursor: "text" }}
+        style={{ ...textStyle, whiteSpace: "pre-wrap", outline: "none", minWidth: 24, cursor: "text" }}
         onPointerDown={(e) => e.stopPropagation()}
         onInput={(e) => onTextInput(e.currentTarget.textContent ?? "")}
         onKeyDown={(e) => {
@@ -88,7 +104,24 @@ export function AnnotationContent({
       </div>
     ) : (
       <div className={annotationPreviewAnimation(annotation)?.className} style={textStyle} onDoubleClick={onStartEditing}>
-        {annotation.text}
+        {lines.join("\n")}
+      </div>
+    );
+    return (
+      <div style={{ position: "relative", width: "100%", height: blockHeight, textAlign: align }}>
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: refWidth,
+            transform: `scale(${scale})`,
+            transformOrigin: "top left",
+            textAlign: align
+          }}
+        >
+          {body}
+        </div>
       </div>
     );
   }

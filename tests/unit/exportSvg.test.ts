@@ -539,7 +539,32 @@ describe("buildSvgMarkup", () => {
      expect(markup).toContain(`<image href="data:image/png;base64,AAAA" x="424" y="566" width="360" height="18"`);
    });
 
-   it("renders text annotations with bold font weight by default", () => {
+   it("soft-wraps long text annotations in the SVG export", () => {
+    const scene = sceneWith({
+      backgroundMode: "transparent",
+      annotations: [
+        {
+          id: "a1",
+          type: "text",
+          x: 0.1,
+          y: 0.1,
+          w: 0.25,
+          h: 0,
+          text: "hello world this is a long wrapping line",
+          color: "#ffffff",
+          strokeWidth: 0,
+          fontSize: 20
+        }
+      ]
+    });
+    const markup = buildSvgMarkup(scene, { width: 800, height: 600, backgroundHref: null, groups: [] });
+    // Fallback measure in the test env: 0.6em per char = 12px; box 0.25 × 800 = 200px.
+    expect(markup).toContain('<tspan x="80" dy="0">hello world this</tspan>');
+    expect(markup).toContain('<tspan x="80" dy="24">is a long</tspan>');
+    expect(markup).toContain('<tspan x="80" dy="24">wrapping line</tspan>');
+  });
+
+  it("renders text annotations with bold font weight by default", () => {
      const scene = sceneWith({
        backgroundMode: "transparent",
        annotations: [{ id: "a1", type: "text", x: 0.1, y: 0.1, w: 0.3, h: 0, text: "Hi", color: "#fff", strokeWidth: 0, fontSize: 16 }]
