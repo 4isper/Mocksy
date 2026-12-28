@@ -178,6 +178,17 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install chromium
 
+      - name: Build Next.js app
+        run: npm run build
+
+      - name: Start production server
+        run: |
+          PORT=${{ env.PORT }} npm start > /dev/null 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:${{ env.PORT }}/en > /dev/null && break
+            sleep 1
+          done
+
       - name: Save committed OG image
         run: git show HEAD:public/og-image.png > /tmp/og-committed.png
 
