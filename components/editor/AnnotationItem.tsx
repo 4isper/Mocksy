@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 import type { Annotation } from "@/lib/types/editor";
 import { useTranslations } from "next-intl";
 import { snapToGrid } from "@/lib/render/grid";
+import { clampOverlayPosition, clampOverlaySize } from "@/lib/render/overlayBounds";
 import { computeSmartGuide, type GuideLine } from "@/lib/render/annotationAlign";
 import { overlayScaleFor } from "@/lib/render/overlayMetrics";
 import { resolveZoomScale } from "@/lib/render/previewViewport";
@@ -85,8 +86,8 @@ export function AnnotationItem({ annotation, selected, all, canvasRef, snapDivis
     if (!m || !canvas) return;
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
-    let nx = Math.max(-1, Math.min(2, m.ax + (e.clientX - m.x) / w / m.viewScale));
-    let ny = Math.max(-1, Math.min(2, m.ay + (e.clientY - m.y) / h / m.viewScale));
+    let nx = clampOverlayPosition(m.ax + (e.clientX - m.x) / w / m.viewScale);
+    let ny = clampOverlayPosition(m.ay + (e.clientY - m.y) / h / m.viewScale);
     if (snapDivisions) {
       nx = snapToGrid(nx, snapDivisions);
       ny = snapToGrid(ny, snapDivisions);
@@ -120,8 +121,8 @@ export function AnnotationItem({ annotation, selected, all, canvasRef, snapDivis
     if (!r || !canvas) return;
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
-    let nw = Math.max(-2, Math.min(2, r.aw + ((e.clientX - r.x) / w) / r.viewScale));
-    let nh = Math.max(-2, Math.min(2, r.ah + ((e.clientY - r.y) / h) / r.viewScale));
+    let nw = clampOverlaySize(r.aw + ((e.clientX - r.x) / w) / r.viewScale);
+    let nh = clampOverlaySize(r.ah + ((e.clientY - r.y) / h) / r.viewScale);
     if (snapDivisions) {
       nw = snapToGrid(nw, snapDivisions);
       nh = snapToGrid(nh, snapDivisions);
@@ -168,13 +169,14 @@ export function AnnotationItem({ annotation, selected, all, canvasRef, snapDivis
     onSelect(annotation.id);
     const step = e.shiftKey ? 0.02 : 0.01;
     if (e.altKey) {
-      // Alt+arrows grow/shrink the annotation box.
+      // Alt+arrows grow/shrink the annotation box (same bounds as drag-resize,
+      // so a keyboard resize survives normalization on reload).
       let nw = annotation.w;
       let nh = annotation.h;
-      if (e.key === "ArrowRight") nw += step;
-      if (e.key === "ArrowLeft") nw -= step;
-      if (e.key === "ArrowDown") nh += step;
-      if (e.key === "ArrowUp") nh -= step;
+      if (e.key === "ArrowRight") nw = clampOverlaySize(nw + step);
+      if (e.key === "ArrowLeft") nw = clampOverlaySize(nw - step);
+      if (e.key === "ArrowDown") nh = clampOverlaySize(nh + step);
+      if (e.key === "ArrowUp") nh = clampOverlaySize(nh - step);
       onUpdate(annotation.id, { w: nw, h: nh });
       return;
     }
@@ -185,7 +187,10 @@ export function AnnotationItem({ annotation, selected, all, canvasRef, snapDivis
       ArrowRight: [step, 0]
     };
     const [dx, dy] = dirs[e.key] ?? [0, 0];
-    onUpdate(annotation.id, { x: annotation.x + dx, y: annotation.y + dy });
+    onUpdate(annotation.id, {
+      x: clampOverlayPosition(annotation.x + dx),
+      y: clampOverlayPosition(annotation.y + dy)
+    });
   };
 
   return (

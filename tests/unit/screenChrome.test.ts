@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screenChromeElements, screenClockElements, screenOverlayElements, screenChromeSvg, drawScreenChrome, drawScreenClock, drawScreenOverlay, lockClockAnchor, androidGridGeom, ANDROID_GRID_APPS, GRID_ICON_PRESETS, SCREEN_CHROME_DOCK_COLORS, lockClockWeight, lockClockFontFamily, lockClockLayout, lockNotificationStyle, lockGlassAlpha, lockSurfaceBg, lockStackCardBg, lockDimAlpha, lockBatteryLevel, lockShortcutsVisible, lockShortcutKind, lockHintLabel, lockNowPlaying, lockActivityTemplate, lockActivityArt, lockActivityProgress, lockActivityMeta, lockWidgetList } from "@/lib/render/screenChrome";
+import { screenChromeElements, screenClockElements, screenOverlayElements, screenChromeSvg, drawScreenChrome, drawScreenClock, drawScreenOverlay, lockClockAnchor, androidGridGeom, ANDROID_GRID_APPS, GRID_ICON_PRESETS, SCREEN_CHROME_DOCK_COLORS, lockClockWeight, lockClockFontFamily, lockClockLayout, lockNotificationStyle, lockGlassAlpha, lockSurfaceBg, lockStackCardBg, lockDimAlpha, lockBatteryLevel, lockShortcutsVisible, lockShortcutKind, lockHintLabel, lockNowPlaying, lockActivityTemplate, lockActivityArt, lockActivityProgress, lockActivityMeta, lockWidgetList, buildChromeScene } from "@/lib/render/screenChrome";
 import { frameHasDynamicIsland, getChromeSpec } from "@/lib/render/deviceChrome";
 import { frameOs, getFrameSpec, frameViewBox } from "@/lib/render/frames";
 import { buildSceneCss } from "@/lib/render/mockupRenderer";
@@ -491,11 +491,17 @@ describe("drawScreenChrome", () => {
   });
 
   it("paints the battery fill from the charge level", () => {
+    // The fill bar is a rounded rect op (canvas paints it with roundRect, the
+    // SVG backend emits <rect rx>), so assert its geometry on the shared scene.
+    const { over } = buildChromeScene(chrome({ batteryLevel: 100 }), 390, 844);
+    // Full inner width: (390 × 0.062 − 4) × 1.
+    const fillBar = over.find(
+      (op) => op.k === "rect" && op.fill === "#ffffff" && Math.abs(op.w - 20.18) < 0.01 && Math.abs(op.h - 8.66) < 0.01
+    );
+    expect(fillBar).toBeDefined();
     const c = ctx();
     drawScreenChrome(c as never, chrome({ batteryLevel: 100 }), 0, 0, 390, 844);
-    const widths = (c as unknown as { _calls: { fillRect: unknown[][] } })._calls.fillRect.map((a) => a[2] as number);
-    // Full inner width: (390 × 0.062 − 4) × 1.
-    expect(widths.some((wdt) => Math.abs(wdt - 20.18) < 0.01)).toBe(true);
+    expect((c as unknown as { fill: ReturnType<typeof vi.fn> }).fill).toHaveBeenCalled();
   });
 
   it("omits the status time on dynamic island lock screens", () => {

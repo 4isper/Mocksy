@@ -6,10 +6,12 @@ import {
   BROWSER_VIEWBOX,
   browserChromeSvg,
   browserUrlSvg,
+  buildBrowserChromeScene,
   drawBrowserUrl,
   fitBrowserUrl,
   isBrowserFrameSpec
 } from "@/lib/render/browserChrome";
+import { chromeOpsToSvg, paintChromeOps } from "@/lib/render/drawOps";
 import { FRAME_SPECS } from "@/lib/render/frames";
 import type { FrameBox } from "@/lib/render/frameGeometry";
 
@@ -88,6 +90,48 @@ describe("browserChromeSvg", () => {
     expect(out).toContain('fill="#202124"');
     expect(out).toContain("<path ");
     expect(out).toContain('fill="#e8eaed"');
+  });
+});
+
+describe("browser chrome scene (single source of truth for SVG and canvas)", () => {
+  it("builds a text-only scene for light theme and toolbar + text for dark", () => {
+    const light = buildBrowserChromeScene("mocksy.app");
+    expect(light).toHaveLength(1);
+    expect(light[0]!.k).toBe("text");
+    const dark = buildBrowserChromeScene("mocksy.app", "dark");
+    expect(dark.map((op) => op.k)).toEqual(["path", "text"]);
+  });
+
+  it("SVG output is a pure serialization of the scene", () => {
+    for (const theme of ["light", "dark"] as const) {
+      const inner = chromeOpsToSvg(buildBrowserChromeScene("mocksy.app", theme));
+      expect(browserChromeSvg("mocksy.app", theme)).toContain(inner);
+      expect(browserUrlSvg("mocksy.app", theme)).toBe(chromeOpsToSvg([buildBrowserChromeScene("mocksy.app", theme).at(-1)!]));
+    }
+    // The URL text keeps its centered baseline and omits text-anchor/weight.
+    const text = browserUrlSvg("mocksy.app");
+    expect(text).toMatch(/^<text x="484" y="48" font-size="26" fill="#5f6368" font-family="[^"]+" dominant-baseline="central">mocksy\.app<\/text>$/);
+  });
+
+  it("paintChromeOps replays the same scene the SVG backend serializes", () => {
+    const calls: string[] = [];
+    const ctx = {
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      moveTo: () => calls.push("moveTo"),
+      lineTo: () => calls.push("lineTo"),
+      quadraticCurveTo: () => calls.push("quadraticCurveTo"),
+      closePath: () => calls.push("closePath"),
+      fill: () => calls.push("fill"),
+      fillText: (t: string) => calls.push(`text:${t}`),
+      fillStyle: "",
+      font: "",
+      textAlign: "",
+      textBaseline: ""
+    } as unknown as CanvasRenderingContext2D;
+    paintChromeOps(ctx, buildBrowserChromeScene("mocksy.app", "dark"));
+    expect(calls).toEqual(["moveTo", "quadraticCurveTo", "lineTo", "quadraticCurveTo", "lineTo", "lineTo", "closePath", "fill", "text:mocksy.app"]);
   });
 });
 

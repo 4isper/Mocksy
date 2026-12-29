@@ -267,8 +267,9 @@ describe("buildHtmlSnippet", () => {
     expect(html).toContain('<svg class="anno" viewBox="0 0 16 9"');
     // Stroke width is authored in reference px (canvas scales by width/800);
     // in the 16-unit-wide viewBox that's 2 * 16/800 = 0.04 units, which lands
-    // back at 2px once the SVG stretches over the stage.
-    expect(html).toContain('<line x1="1.6" y1="2.7" x2="8" y2="4.5" stroke="#00ff00" stroke-width="0.04" stroke-linecap="round"/>');
+    // back at 2px once the SVG stretches over the stage. The shaft stops at
+    // the arrowhead's base so its round cap never pokes past the tip.
+    expect(html).toContain('<line x1="1.6" y1="2.7" x2="7.76" y2="4.43" stroke="#00ff00" stroke-width="0.04" stroke-linecap="round"/>');
     expect(html).toContain('<polygon points="8,4.5 ');
   });
 

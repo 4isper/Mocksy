@@ -171,10 +171,11 @@ describe("normalizeScene", () => {
     const s = normalizeScene({
       annotations: [
         { type: "text", x: 0.2, y: 0.2, w: 0.3, h: 0, text: "Hi", color: "#fff", fontSize: 40, strokeWidth: 0 },
-        { type: "arrow", x: 5, y: 5, w: 0.1, h: 0.1, color: "#f00", strokeWidth: 99 }
+        { type: "arrow", x: 5, y: 5, w: 0.1, h: 0.1, color: "#f00", strokeWidth: 99 },
+        { type: "rect", x: 0.1, y: 0.1, w: 9, h: -9, color: "#fff", strokeWidth: 1 }
       ]
     });
-    expect(s.annotations).toHaveLength(2);
+    expect(s.annotations).toHaveLength(3);
     expect(s.annotations[0]!.type).toBe("text");
     expect(s.annotations[0]!.text).toBe("Hi");
     expect(s.annotations[0]!.x).toBe(0.2);
@@ -183,6 +184,9 @@ describe("normalizeScene", () => {
     expect(s.annotations[1]!.y).toBe(2);
     // strokeWidth clamps into [0, 40]
     expect(s.annotations[1]!.strokeWidth).toBe(40);
+    // sizes clamp into [-2, 2], matching the drag-resize and Alt+arrow bounds
+    expect(s.annotations[2]!.w).toBe(2);
+    expect(s.annotations[2]!.h).toBe(-2);
   });
 
   it("normalizes the annotation animated flag to a boolean", () => {
@@ -270,6 +274,24 @@ describe("normalizeScene", () => {
     expect(s.frameInstances[0]!.orientation).toBe("landscape");
     // Invalid values fall back to portrait (undefined = absent).
     expect(s.frameInstances[1]!.orientation).toBeUndefined();
+  });
+
+  it("keeps off-canvas frame instance positions within the overlay bounds", () => {
+    const s = normalizeScene({
+      frameInstances: [
+        { id: "f1", frame: "iphone15", x: -0.4, y: 1.35, scale: 0.5, layerId: null },
+        { id: "f2", frame: "iphone15", x: 10, y: -5, scale: 99, layerId: null },
+        { id: "f3", frame: "iphone15", x: 0.5, y: 0.5, scale: 0.01, layerId: null }
+      ]
+    });
+    expect(s.frameInstances[0]!.x).toBeCloseTo(-0.4);
+    expect(s.frameInstances[0]!.y).toBeCloseTo(1.35);
+    // Out-of-range payloads clamp to the same forgiving bounds as annotations.
+    expect(s.frameInstances[1]!.x).toBe(2);
+    expect(s.frameInstances[1]!.y).toBe(-1);
+    // Scale clamps to the same [0.1, 3] range the slider and drag-resize use.
+    expect(s.frameInstances[1]!.scale).toBe(3);
+    expect(s.frameInstances[2]!.scale).toBe(0.1);
   });
 
   it("ignores invalid frameInstances entries", () => {

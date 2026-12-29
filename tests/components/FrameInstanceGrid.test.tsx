@@ -147,7 +147,23 @@ describe("FrameInstanceGrid drag & drop", () => {
     expect(inst!.x).toBeCloseTo(0.57, 2);
   });
 
-  it("clips position to [0, 1] during drag", () => {
+  it("lets the frame move past the canvas edge (more than half off-canvas)", () => {
+    const scene = makeSceneWithInstances();
+    renderGrid(scene);
+
+    const frame = document.querySelector(".frame-instance");
+
+    fireEvent.pointerDown(frame!, { clientX: 500, clientY: 300, button: 0 });
+    // Drag 700px left on a 1000px canvas: the center goes to -0.2, past the edge.
+    fireEvent.pointerMove(frame!, { clientX: -200, clientY: 300, shiftKey: true });
+    fireEvent.pointerUp(frame!);
+
+    const inst = useEditorStore.getState().scene.frameInstances[0];
+    expect(inst!.x).toBeCloseTo(-0.2, 5);
+    expect(inst!.y).toBe(0.5);
+  });
+
+  it("clips the dragged position to the overlay bounds", () => {
     const scene = makeSceneWithInstances();
     renderGrid(scene);
 
@@ -155,11 +171,11 @@ describe("FrameInstanceGrid drag & drop", () => {
 
     fireEvent.pointerDown(frame!, { clientX: 500, clientY: 300, button: 0 });
     // Move way past the right edge
-    fireEvent.pointerMove(frame!, { clientX: 2000, clientY: 300 });
+    fireEvent.pointerMove(frame!, { clientX: 5000, clientY: 300, shiftKey: true });
     fireEvent.pointerUp(frame!);
 
     const inst = useEditorStore.getState().scene.frameInstances[0];
-    expect(inst!.x).toBe(1);
+    expect(inst!.x).toBe(2);
     expect(inst!.y).toBe(0.5);
   });
 
@@ -274,21 +290,40 @@ describe("FrameInstanceGrid resize handle", () => {
     expect(inst!.scale).toBeGreaterThan(0.3);
   });
 
-  it("clamps scale to [0.05, 1.0] during resize", () => {
+  it("clamps scale to [0.1, 3] during resize", () => {
     const scene = makeSceneWithInstances();
     renderGrid(scene);
 
     const handle = document.querySelector(".frame-instance-resize");
     expect(handle).toBeInTheDocument();
 
-    // Drag far left to try to go below 0.05
+    // Drag far left: scale bottoms out at 0.1.
     fireEvent.pointerDown(handle!, { clientX: 500, clientY: 300 });
     fireEvent.pointerMove(handle!, { clientX: -500, clientY: 300 });
     fireEvent.pointerUp(handle!);
+    let inst = useEditorStore.getState().scene.frameInstances[0];
+    expect(inst!.scale).toBeCloseTo(0.1);
+
+    // Drag far right: scale caps at 3 (well past the old 1.0 ceiling).
+    fireEvent.pointerDown(handle!, { clientX: 500, clientY: 300 });
+    fireEvent.pointerMove(handle!, { clientX: 5000, clientY: 300 });
+    fireEvent.pointerUp(handle!);
+    inst = useEditorStore.getState().scene.frameInstances[0];
+    expect(inst!.scale).toBe(3);
+  });
+
+  it("lets the resize handle grow a frame past 100%", () => {
+    const scene = makeSceneWithInstances();
+    renderGrid(scene);
+
+    const handle = document.querySelector(".frame-instance-resize");
+    fireEvent.pointerDown(handle!, { clientX: 500, clientY: 300 });
+    // +500px on a 1000px canvas with factor 2 = +1.0 scale: 0.3 -> 1.3.
+    fireEvent.pointerMove(handle!, { clientX: 1000, clientY: 300 });
+    fireEvent.pointerUp(handle!);
 
     const inst = useEditorStore.getState().scene.frameInstances[0];
-    expect(inst!.scale).toBeGreaterThanOrEqual(0.05);
-    expect(inst!.scale).toBeLessThanOrEqual(1.0);
+    expect(inst!.scale).toBeCloseTo(1.3, 5);
   });
 
   it("resize handle stopPropagation prevents drag from starting", () => {

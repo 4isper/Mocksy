@@ -173,6 +173,19 @@ describe("drawAnnotations", () => {
     expect(ctx.textAlign).toBe("left");
   });
 
+  it("wraps long text annotations at the box width like the preview", () => {
+    const ctx = mockCtx();
+    const annotations: Annotation[] = [
+      { id: "a1", type: "text", x: 0.1, y: 0.1, w: 0.3, h: 0, text: "alpha beta gamma delta epsilon", color: "#fff", strokeWidth: 0, fontSize: 16 }
+    ];
+    drawAnnotations(ctx, annotations, 800, 600);
+    // Box is 0.3 × 800 = 240px; mock measureText is 10px per char:
+    // "alpha beta gamma delta" = 220px fits, adding " epsilon" would be 300px.
+    expect(ctx.fillText).toHaveBeenCalledWith("alpha beta gamma delta", 80, 60);
+    expect(ctx.fillText).toHaveBeenCalledWith("epsilon", 80, 60 + 16 * 1.2);
+    expect(ctx.fillText).toHaveBeenCalledTimes(2);
+  });
+
   it("applies italic weight and alignment to text annotations", () => {
     const ctx = mockCtx();
     const annotations: Annotation[] = [
@@ -215,6 +228,21 @@ describe("drawAnnotations", () => {
     expect(ctx.fill).toHaveBeenCalled();
   });
 
+  it("stops the arrow shaft at the arrowhead base instead of the tip", () => {
+    const ctx = mockCtx();
+    const annotations: Annotation[] = [
+      { id: "a1", type: "arrow", x: 0.1, y: 0.1, w: 0.5, h: 0, text: "", color: "#0000ff", strokeWidth: 4, fontSize: 0 }
+    ];
+    drawAnnotations(ctx, annotations, 800, 600);
+    // Shaft from (80, 60) ends at the head base: tip (480, 60) minus 14*cos(0.45).
+    const lineTo = (ctx.lineTo as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    expect(lineTo[0]).toBeCloseTo(480 - 14 * Math.cos(0.45));
+    expect(lineTo[1]).toBeCloseTo(60);
+    // The head triangle still starts at the tip.
+    const moveTo = (ctx.moveTo as ReturnType<typeof vi.fn>).mock.calls;
+    expect(moveTo[1]).toEqual([480, 60]);
+  });
+
   it("draws circle annotations with ellipse and stroke", () => {
     const ctx = mockCtx();
     const annotations: Annotation[] = [
@@ -241,8 +269,10 @@ describe("drawAnnotations", () => {
       { id: "a1", type: "text", x: 0.1, y: 0.1, w: 0.3, h: 0, text: "Hello", color: "#000", strokeWidth: 0, fontSize: 16, fontFamily: "Inter", bgColor: "rgba(0,0,0,0.5)", bgPadding: 4, bgRadius: 6 }
     ];
     drawAnnotations(ctx, annotations, 800, 600);
-    // textWidth 50 (5 chars), padding 4 and radius 6 at the reference width; box hugs the text.
-    expect(ctx.moveTo).toHaveBeenCalledWith(80 - 4 + 6, 60);
+    // textWidth 50 (5 chars), padding 4 and radius 6 at the reference width;
+    // the box hugs the annotation box's left edge and the text is inset by padding.
+    expect(ctx.moveTo).toHaveBeenCalledWith(80 + 6, 60);
+    expect(ctx.fillText).toHaveBeenCalledWith("Hello", 80 + 4, 60 + 4);
     expect(ctx.quadraticCurveTo).toHaveBeenCalled();
     expect(ctx.fill).toHaveBeenCalled();
     expect((ctx as any)._fillStyles).toContain("rgba(0,0,0,0.5)");
@@ -256,8 +286,9 @@ describe("drawAnnotations", () => {
       { id: "a1", type: "text", x: 0.1, y: 0.1, w: 0.3, h: 0, text: "Hi", color: "#000", strokeWidth: 0, fontSize: 16, fontFamily: "Inter", bgColor: "#111", bgPadding: 4, bgRadius: 2 }
     ];
     drawAnnotations(ctx, annotations, 2400, 1800);
-    // At 2400px the artboard scale is 3× the reference: padding 12, radius 6.
-    expect(ctx.moveTo).toHaveBeenCalledWith(240 - 12 + 6, 180);
+    // At 2400px the artboard scale is 3× the reference: padding 12, radius 6;
+    // the box starts at the annotation box's left edge.
+    expect(ctx.moveTo).toHaveBeenCalledWith(240 + 6, 180);
   });
 
   it("handles multi-line text annotations", () => {

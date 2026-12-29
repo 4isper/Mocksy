@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { EditorScene, FrameInstance, MockupFrame } from "@/lib/types/editor";
-import { FRAME_ORDER } from "@/lib/render/frames";
+import { FRAME_ORDER, FRAME_SCALE_MAX, FRAME_SCALE_MIN } from "@/lib/render/frames";
+import { OVERLAY_POS_MAX, OVERLAY_POS_MIN } from "@/lib/render/overlayBounds";
 import { useTouchReorder } from "@/lib/hooks/useTouchReorder";
 
 const frames: Exclude<MockupFrame, "custom">[] = FRAME_ORDER;
@@ -217,17 +218,17 @@ export function FrameInstanceList({
                   <div className="frame-card-body">
                     <label className="range-wrap">
                       <span className="range-label">{t("editor.frameX")}</span>
-                      <input type="range" min={0} max={1} step={0.01} value={inst.x} aria-label={t("editor.frameX")} aria-valuetext={`${Math.round(inst.x * 100)}%`} onChange={(e) => updateFrameInstance(inst.id, { x: Number(e.target.value) }, `frameSlider:${inst.id}:x`)} />
+                      <input type="range" min={OVERLAY_POS_MIN} max={OVERLAY_POS_MAX} step={0.01} value={inst.x} aria-label={t("editor.frameX")} aria-valuetext={`${Math.round(inst.x * 100)}%`} onChange={(e) => updateFrameInstance(inst.id, { x: Number(e.target.value) }, `frameSlider:${inst.id}:x`)} />
                       <span className="range-val">{Math.round(inst.x * 100)}%</span>
                     </label>
                     <label className="range-wrap">
                       <span className="range-label">{t("editor.frameY")}</span>
-                      <input type="range" min={0} max={1} step={0.01} value={inst.y} aria-label={t("editor.frameY")} aria-valuetext={`${Math.round(inst.y * 100)}%`} onChange={(e) => updateFrameInstance(inst.id, { y: Number(e.target.value) }, `frameSlider:${inst.id}:y`)} />
+                      <input type="range" min={OVERLAY_POS_MIN} max={OVERLAY_POS_MAX} step={0.01} value={inst.y} aria-label={t("editor.frameY")} aria-valuetext={`${Math.round(inst.y * 100)}%`} onChange={(e) => updateFrameInstance(inst.id, { y: Number(e.target.value) }, `frameSlider:${inst.id}:y`)} />
                       <span className="range-val">{Math.round(inst.y * 100)}%</span>
                     </label>
                     <label className="range-wrap">
                       <span className="range-label">{t("editor.frameScale")}</span>
-                      <input type="range" min={0.1} max={3} step={0.01} value={inst.scale} aria-label={t("editor.frameScale")} aria-valuetext={`${Math.round(inst.scale * 100)}%`} onChange={(e) => updateFrameInstance(inst.id, { scale: Number(e.target.value) }, `frameSlider:${inst.id}:scale`)} />
+                      <input type="range" min={FRAME_SCALE_MIN} max={FRAME_SCALE_MAX} step={0.01} value={inst.scale} aria-label={t("editor.frameScale")} aria-valuetext={`${Math.round(inst.scale * 100)}%`} onChange={(e) => updateFrameInstance(inst.id, { scale: Number(e.target.value) }, `frameSlider:${inst.id}:scale`)} />
                       <span className="range-val">{Math.round(inst.scale * 100)}%</span>
                     </label>
                     <label className="range-wrap" style={{ display: "grid", gap: 3 }}>

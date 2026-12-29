@@ -24,8 +24,9 @@ import type {
   ScreenChromeTheme,
   StylePreset
 } from "@/lib/types/editor";
-import { ALL_FRAMES, ANIMATION_PRESETS, frameOs } from "@/lib/render/frames";
+import { ALL_FRAMES, ANIMATION_PRESETS, FRAME_SCALE_MAX, FRAME_SCALE_MIN, frameOs } from "@/lib/render/frames";
 import { LAYER_FILTER_DEFAULTS, LAYER_ZOOM } from "@/lib/render/layerFilters";
+import { OVERLAY_POS_MAX, OVERLAY_POS_MIN, OVERLAY_SIZE_MAX, OVERLAY_SIZE_MIN } from "@/lib/render/overlayBounds";
 // Import from the defining module, not the editorStore barrel: initialScene is
 // mutated after its first assignment (activeLayerId is set a line later), and
 // a re-exported snapshot can drop fields in Turbopack's server bundles.
@@ -238,10 +239,10 @@ function normalizeAnnotation(raw: unknown, fallback: Annotation): Annotation {
     // Clamp coordinates to a forgiving range so an out-of-bounds or NaN
     // payload can't push an overlay far off-canvas and break layout.
     type: pick(r.type, ANNOTATION_TYPES, fallback.type),
-    x: num(r.x, fallback.x, -1, 2),
-    y: num(r.y, fallback.y, -1, 2),
-    w: num(r.w, fallback.w, -2, 2),
-    h: num(r.h, fallback.h, -2, 2),
+    x: num(r.x, fallback.x, OVERLAY_POS_MIN, OVERLAY_POS_MAX),
+    y: num(r.y, fallback.y, OVERLAY_POS_MIN, OVERLAY_POS_MAX),
+    w: num(r.w, fallback.w, OVERLAY_SIZE_MIN, OVERLAY_SIZE_MAX),
+    h: num(r.h, fallback.h, OVERLAY_SIZE_MIN, OVERLAY_SIZE_MAX),
     text: str(r.text, fallback.text) ?? "",
     color: colorStr(r.color, fallback.color) ?? fallback.color,
     strokeWidth: num(r.strokeWidth, fallback.strokeWidth, 0, 40),
@@ -354,9 +355,9 @@ function normalizeFrameInstance(raw: unknown, fallback: FrameInstance, sceneScre
   return {
     id: typeof r.id === "string" && r.id.length > 0 ? r.id : nextFrameInstanceId(),
     frame: pick(r.frame, FRAMES, fallback.frame),
-    x: num(r.x, fallback.x, 0, 1),
-    y: num(r.y, fallback.y, 0, 1),
-    scale: num(r.scale, fallback.scale, 0.1, 5),
+    x: num(r.x, fallback.x, OVERLAY_POS_MIN, OVERLAY_POS_MAX),
+    y: num(r.y, fallback.y, OVERLAY_POS_MIN, OVERLAY_POS_MAX),
+    scale: num(r.scale, fallback.scale, FRAME_SCALE_MIN, FRAME_SCALE_MAX),
     layerId: typeof r.layerId === "string" ? r.layerId : null,
     orientation: r.orientation === "landscape" ? "landscape" : r.orientation === "portrait" ? "portrait" : undefined,
     material: r.material === "silver" || r.material === "white" ? r.material : undefined,

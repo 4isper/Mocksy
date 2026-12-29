@@ -426,7 +426,7 @@ describe("useEditorShortcuts", () => {
       annEl.remove();
     });
 
-    it("clamps the frame nudge to the canvas bounds", () => {
+    it("nudges the frame past the canvas edge and clamps at the overlay bounds", () => {
       const demo = makeDemoScene();
       const inst = demo.frameInstances[0]!;
       useEditorStore.setState({
@@ -436,7 +436,14 @@ describe("useEditorShortcuts", () => {
       const actions = makeActions();
       render(<Harness actions={actions} />);
       fireEvent.keyDown(window, { key: "ArrowUp" });
-      expect(useEditorStore.getState().scene.frameInstances[0]!.y).toBe(0);
+      expect(useEditorStore.getState().scene.frameInstances[0]!.y).toBeCloseTo(-0.01);
+      // At the lower bound the nudge stops instead of running away.
+      useEditorStore.setState({
+        scene: { ...demo, frameInstances: [{ ...inst, x: -1, y: -1 }, ...demo.frameInstances.slice(1)] },
+        activeFrameInstanceId: inst.id,
+      });
+      fireEvent.keyDown(window, { key: "ArrowLeft" });
+      expect(useEditorStore.getState().scene.frameInstances[0]!.x).toBe(-1);
     });
 
     it("leaves plain arrows alone in single-frame mode with no frame instances", () => {

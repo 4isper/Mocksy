@@ -9,6 +9,8 @@ import { drawScreenClock, drawScreenOverlay } from "@/lib/render/screenChrome";
 import { drawBrowserUrl } from "@/lib/render/browserChrome";
 import { CORNER_POWER_CIRCLE, traceSquirclePath } from "@/lib/render/squircle";
 import { annotationCanvasGradient } from "@/lib/render/annotationGradient";
+import { annotationFont, annotationTextLines } from "@/lib/render/annotationText";
+import { ARROW_HEAD, computeArrowHeadGeometry } from "@/lib/render/annotationArrow";
 import { overlayScaleFor } from "@/lib/render/overlayMetrics";
 
 export const RENDER = {
@@ -32,7 +34,7 @@ export const RENDER = {
   annoShadowOffsetY: 1,
   watermarkInset: 16,
   lineHeightMultiplier: 1.2,
-  arrowHead: 14,
+  arrowHead: ARROW_HEAD,
   minZoom: 0.01,
   /** Floor reflection: alpha at the device's bottom edge (fades to 0). */
   reflectionOpacity: 0.28,
@@ -110,18 +112,22 @@ export function drawAnnotations(
     ctx.save();
     if (a.type === "text") {
       const fontSize = a.fontSize * s;
-       const weight = a.fontWeight === "normal" ? "400" : "bold";
-      const style = a.fontStyle === "italic" ? "italic " : "";
-      ctx.font = `${style}${weight} ${fontSize}px ${a.fontFamily ?? "Inter, system-ui, sans-serif"}`;
+      ctx.font = annotationFont(a, fontSize);
       ctx.textBaseline = "top";
       const align = a.textAlign ?? "left";
       ctx.textAlign = align === "center" ? "center" : align === "right" ? "right" : "left";
-      const textX = align === "center" ? bx + bw / 2 : align === "right" ? bx + bw : bx;
-      const lines = a.text.split("\n");
+      const padding = (a.bgPadding ?? 0) * s;
+      // With a background the preview's inline-block insets the text by its
+      // padding inside the annotation box; match that for left/right align.
+      const inset = a.bgColor ? padding : 0;
+      const textX = align === "center" ? bx + bw / 2 : align === "right" ? bx + bw - inset : bx + inset;
+      // Soft-wrap at the annotation box width (minus the background padding the
+      // preview's inline-block reserves inside the box). Lines come from the
+      // shared reference-px layout so preview, PNG and SVG break identically.
+      const lines = annotationTextLines(a);
       const lineHeight = fontSize * RENDER.lineHeightMultiplier;
       const textHeight = lines.length * lineHeight;
       const textWidth = Math.max(...lines.map((line) => ctx.measureText(line).width), 0);
-      const padding = (a.bgPadding ?? 0) * s;
       if (a.bgColor && textWidth > 0) {
         const radius = (a.bgRadius ?? 0) * s;
         const boxX = align === "center" ? textX - textWidth / 2 - padding : align === "right" ? textX - textWidth - padding : textX - padding;
@@ -186,10 +192,7 @@ export function drawAnnotations(
       const startY = a.y * height;
       const endX = (a.x + a.w) * width;
       const endY = (a.y + a.h) * height;
-      const angle = Math.atan2(endY - startY, endX - startX);
-      const head = RENDER.arrowHead * s;
-      const a1 = angle + Math.PI - 0.45;
-      const a2 = angle + Math.PI + 0.45;
+      const head = computeArrowHeadGeometry(startX, startY, endX, endY, a.strokeWidth, s);
       const arrowGrad = annotationCanvasGradient(ctx, a, startX, startY, endX - startX, endY - startY);
       if (arrowGrad) {
         ctx.strokeStyle = arrowGrad;
@@ -204,12 +207,14 @@ export function drawAnnotations(
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(startX, startY);
-      ctx.lineTo(endX, endY);
+      // Stop at the head's base: a round cap at the tip would poke past the
+      // arrowhead apex.
+      ctx.lineTo(head.shaftEndX, head.shaftEndY);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(endX, endY);
-      ctx.lineTo(endX + head * Math.cos(a1), endY + head * Math.sin(a1));
-      ctx.lineTo(endX + head * Math.cos(a2), endY + head * Math.sin(a2));
+      ctx.lineTo(head.p1x, head.p1y);
+      ctx.lineTo(head.p2x, head.p2y);
       ctx.closePath();
       ctx.fill();
     }

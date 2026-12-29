@@ -52,4 +52,17 @@ describe("AnnotationContent animation classes", () => {
     expect(container.querySelector(".ann-draw")).toBeNull();
     expect(container.querySelector(".ann-typewriter")).toBeNull();
   });
+
+  it("renders long text as the same pre-wrapped lines the exporters draw", () => {
+    const { container } = render(
+      <AnnotationContent
+        {...props(make({ type: "text", w: 0.25, fontSize: 20, text: "hello world this is a long wrapping line" }))}
+      />
+    );
+    // No 2D context in happy-dom: the shared fallback metric (0.6em/char)
+    // wraps 200 reference px into three lines, rendered with explicit breaks.
+    expect(container.textContent).toBe("hello world this\nis a long\nwrapping line");
+    const divs = container.querySelectorAll<HTMLElement>("div");
+    expect(divs[divs.length - 1]!.style.whiteSpace).toBe("pre");
+  });
 });

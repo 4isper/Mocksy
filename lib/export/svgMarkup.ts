@@ -4,6 +4,8 @@ import { computeFrameBox, computeFrameInstances, type FrameBox } from "@/lib/ren
 import { frameViewBox, frameOs, getFrameSpec, DEFAULT_VIEWBOX } from "@/lib/render/frames";
 import { tiltMatrixSvg, tiltMatrixSvgRotated } from "@/lib/render/tilt";
 import { hasAnnotationGradient, annotationSvgGradientDef } from "@/lib/render/annotationGradient";
+import { annotationTextLines } from "@/lib/render/annotationText";
+import { computeArrowHeadGeometry } from "@/lib/render/annotationArrow";
 import { RENDER, resolveFrameStyle } from "@/lib/render/canvasDrawing";
 import { LAYER_ZOOM } from "@/lib/render/layerFilters";
 import { watermarkEdges } from "@/lib/render/watermark";
@@ -378,23 +380,27 @@ function annotationsMarkup(scene: EditorScene, width: number, height: number, bl
       const weight = a.fontWeight === "normal" ? "400" : "bold";
       const style = a.fontStyle === "italic" ? ' font-style="italic"' : "";
       const anchor = a.textAlign === "center" ? "middle" : a.textAlign === "right" ? "end" : "start";
-       const textX = anchor === "start" ? bx : anchor === "end" ? bx + bw : bx + bw / 2;
-       const lineHeight = a.fontSize * s * RENDER.lineHeightMultiplier;
-       const tspans = a.text
-          .split("\n")
-          .map((line, i) => `<tspan x="${num(textX)}" dy="${i === 0 ? 0 : num(lineHeight)}">${escapeMarkup(line)}</tspan>`)
-          .join("");
-       let bg = "";
-       if (a.bgColor && a.text.trim()) {
-         const approxWidth = a.text.split("\n").reduce((max, l) => Math.max(max, l.length * a.fontSize * s * 0.6), 0);
-         const padding = (a.bgPadding ?? 0) * s;
-         const boxX = anchor === "middle" ? textX - approxWidth / 2 - padding : anchor === "end" ? textX - approxWidth - padding : textX - padding;
-         const boxY = by - padding;
-         const boxW = approxWidth + padding * 2;
-         const boxH = a.text.split("\n").length * lineHeight + padding * 2;
-         const radius = (a.bgRadius ?? 0) * s;
-         bg = `<rect x="${num(boxX)}" y="${num(boxY)}" width="${num(boxW)}" height="${num(boxH)}" rx="${num(radius)}" fill="${a.bgColor}"/>`;
-       }
+      // With a background the preview insets the text by its padding inside
+      // the annotation box; match that for left/right alignment.
+      const inset = a.bgColor ? (a.bgPadding ?? 0) * s : 0;
+      const textX = anchor === "start" ? bx + inset : anchor === "end" ? bx + bw - inset : bx + bw / 2;
+      const lineHeight = a.fontSize * s * RENDER.lineHeightMultiplier;
+      // Same soft wrap as the preview's pre-wrap block and the canvas exporter.
+      const lines = annotationTextLines(a);
+      const tspans = lines
+        .map((line, i) => `<tspan x="${num(textX)}" dy="${i === 0 ? 0 : num(lineHeight)}">${escapeMarkup(line)}</tspan>`)
+        .join("");
+      let bg = "";
+      if (a.bgColor && a.text.trim()) {
+        const approxWidth = lines.reduce((max, l) => Math.max(max, l.length * a.fontSize * s * 0.6), 0);
+        const padding = (a.bgPadding ?? 0) * s;
+        const boxX = anchor === "middle" ? textX - approxWidth / 2 - padding : anchor === "end" ? textX - approxWidth - padding : textX - padding;
+        const boxY = by - padding;
+        const boxW = approxWidth + padding * 2;
+        const boxH = lines.length * lineHeight + padding * 2;
+        const radius = (a.bgRadius ?? 0) * s;
+        bg = `<rect x="${num(boxX)}" y="${num(boxY)}" width="${num(boxW)}" height="${num(boxH)}" rx="${num(radius)}" fill="${a.bgColor}"/>`;
+      }
        const fillAttr = strokeRef ? `fill="${strokeRef}"` : `fill="${a.color}"`;
        out += `${bg}<text x="${num(textX)}" y="${num(by)}" font-size="${num(a.fontSize * s)}" font-weight="${weight}" ${fillAttr} font-family="${a.fontFamily ?? "Inter, system-ui, sans-serif"}" text-anchor="${anchor}" dominant-baseline="hanging"${style} filter="url(#anno-shadow)">${tspans}</text>`;
     } else if (a.type === "rect") {
@@ -408,17 +414,16 @@ function annotationsMarkup(scene: EditorScene, width: number, height: number, bl
       const startY = a.y * height;
       const endX = (a.x + a.w) * width;
       const endY = (a.y + a.h) * height;
-      const angle = Math.atan2(endY - startY, endX - startX);
-       const head = RENDER.arrowHead * s;
-      const a1 = angle + Math.PI - 0.45;
-      const a2 = angle + Math.PI + 0.45;
-      const p1x = num(endX + head * Math.cos(a1));
-      const p1y = num(endY + head * Math.sin(a1));
-      const p2x = num(endX + head * Math.cos(a2));
-      const p2y = num(endY + head * Math.sin(a2));
+      const head = computeArrowHeadGeometry(startX, startY, endX, endY, a.strokeWidth, s);
+      const p1x = num(head.p1x);
+      const p1y = num(head.p1y);
+      const p2x = num(head.p2x);
+      const p2y = num(head.p2y);
       const strokeAttr = strokeRef ? `stroke="${strokeRef}"` : `stroke="${a.color}"`;
       const fillAttr = strokeRef ? `fill="${strokeRef}"` : `fill="${a.color}"`;
-      out += `<line x1="${num(startX)}" y1="${num(startY)}" x2="${num(endX)}" y2="${num(endY)}" ${strokeAttr} stroke-width="${Math.max(1, a.strokeWidth * s)}" stroke-linecap="round"/>`;
+      // The shaft stops at the arrowhead's base so its round cap stays inside
+      // the triangle instead of poking past the tip.
+      out += `<line x1="${num(startX)}" y1="${num(startY)}" x2="${num(head.shaftEndX)}" y2="${num(head.shaftEndY)}" ${strokeAttr} stroke-width="${Math.max(1, a.strokeWidth * s)}" stroke-linecap="round"/>`;
       out += `<polygon points="${num(endX)},${num(endY)} ${p1x},${p1y} ${p2x},${p2y}" ${fillAttr}/>`;
     }
   }
